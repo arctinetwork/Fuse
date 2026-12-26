@@ -1092,11 +1092,17 @@ async def execute_tool(
 
         return await durable_call(memory_mod.run_tool, name, args, user_id=user_id, session=session or {}, thread_id=thread_id)
     if name in HISTORY_TOOL_IDS:
-        if not (session or {}).get("history") or getattr(gate, "unattended", False):
-            msg = "Chat history is only available in an interactive chat."
+        if (not (session or {}).get("history") or gate is None or gate.unattended or not gate.thread_id
+                or gate.user_id != user_id or gate.thread_id != thread_id or gate.requester.get("role") != "main"):
+            msg = "Chat history requires an interactive chat and the user's approval for this turn."
             return msg, {"name": name, "status": "error", "kind": "disabled", "error": msg}
-        from . import chat_recall
+        from . import chat_recall, permissions
 
+        verdict = await permissions.review_history(gate, name, session)
+        if not verdict.allowed:
+            kind = verdict["kind"]
+            return verdict.detail, {"name": name, "status": "interrupted" if kind == "interrupted" else "error",
+                                    "kind": kind, "error": verdict.detail}
         return await asyncio.to_thread(chat_recall.run_tool, name, args, user_id)
     # Artifacts are core chat tools: they are advertised unconditionally and
     # are not part of the per-turn enabled_tools toggle (parse_tool_names only

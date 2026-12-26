@@ -1,11 +1,12 @@
 """Exercise account history through the normal generation loop, including the JS bridge."""
+import asyncio
 import json
 
 import pytest
 
-from app import chat_prompts, chat_tools, chats, hosts
-from tests.core.helpers import fake_provider, run_async, run_turn, text_frames, tool_call_frames
-from tests.core.tools._support import make_project
+from app import chat_prompts, chat_tools, chats, hosts, permissions
+from tests.core.helpers import fake_provider, quick_user, run_async, run_turn, text_frames, tool_call_frames, wait_until_async
+from tests.core.tools._support import CardUser, make_project, new_thread
 
 
 @pytest.mark.parametrize("mode", ["plain", "code_none", "code_mixed", "code_only"])
@@ -28,8 +29,17 @@ const [hit] = (await search_chats({query: 'lantern', project: lamp.project})).ma
 return (await read_chat(hit.chat, {around: hit.message_id})).messages.at(-1).text;"""})
     else:
         call = ("read_chat", {"chat": source["id"]})
+
+    async def approve():
+        tid = chats.resolve_thread_pk(uid, thread["id"])
+        turn = asyncio.create_task(run_turn(uid, "Check our previous Lamp design chat for the decision.", thread=thread))
+        [ask] = await wait_until_async(lambda: permissions.pending_asks(uid, tid))
+        assert ask["perm_kind"] == "history" and ask["user_only"] and not ask["grant_kind"]
+        permissions.resolve(uid, tid, ask["id"], "allow")
+        return await turn
+
     with fake_provider(tool_call_frames([("lookup", *call)]), text_frames("Brushed copper.")) as provider:
-        _, run = run_async(run_turn(uid, "Check our previous Lamp design chat for the decision.", thread=thread))
+        _, run = run_async(approve())
     assert run["status"] == "completed"
     first, second = provider.bodies
     tools = {t["function"]["name"] for t in first["tools"]}
@@ -61,3 +71,57 @@ def test_history_is_not_offered_or_callable_without_interactive_access(fresh_db)
     for name in chat_tools.HISTORY_TOOL_IDS:
         _, trace = run_async(chat_tools.execute_tool(name, "{}", user_id=1, allowed_urls=set(), session={"history": False}))
         assert trace["kind"] == "disabled"
+        _, trace = run_async(chat_tools.execute_tool(name, "{}", user_id=1, allowed_urls=set(), session={"history": True}))
+        assert trace["kind"] == "disabled"
+
+
+def test_unanswered_history_request_times_out_even_with_bypass(fresh_db, monkeypatch):
+    uid = quick_user()
+    _, tid = new_thread(uid)
+    permissions.set_bypass(uid, tid, True)
+    user = CardUser(uid, tid)
+    gate = permissions.Gate(user_id=uid, thread_id=tid, run_id="turn", requester=None, unattended=False,
+                            notify=user, cancel=None)
+    monkeypatch.setattr(permissions, "ASK_TIMEOUT_S", 0)
+    text, trace = run_async(chat_tools.execute_tool("find_chat", "{}", user_id=uid, thread_id=tid, allowed_urls=set(),
+                                                   session={"history": True}, gate=gate))
+    assert trace["kind"] == "permission_denied" and "timed out" in text
+    assert len(user.asks) == 1 and not permissions.pending_asks(uid, tid)
+
+
+def test_parallel_history_calls_share_denial_even_in_bypass(fresh_db):
+    uid = quick_user()
+    thread, tid = new_thread(uid)
+
+    def deny(ask):
+        permissions.set_bypass(uid, tid, True)
+        assert permissions.pending_asks(uid, tid)[0]["id"] == ask["id"]
+        for action in ("allow_all", "allow_session", "allow_host"):
+            with pytest.raises(ValueError):
+                permissions.resolve(uid, tid, ask["id"], action)
+        permissions.resolve(uid, tid, ask["id"], "deny")
+
+    user = CardUser(uid, tid, deny)
+    gate = permissions.Gate(user_id=uid, thread_id=tid, run_id="turn", requester=None, unattended=False,
+                            notify=user, cancel=None)
+    session = {"history": True}
+
+    async def call(name, **args):
+        _, trace = await chat_tools.execute_tool(name, json.dumps(args), user_id=uid, thread_id=tid,
+                                                 allowed_urls=set(), session=session, gate=gate)
+        return trace
+
+    async def burst():
+        results = await asyncio.gather(call("find_chat", query="api"), call("search_chats", query="api"))
+        results.append(await call("read_chat", chat=thread["id"]))
+        assert all(r["kind"] == "permission_denied" for r in results)
+        assert len(user.asks) == 1
+        session.clear()
+        session["history"] = True
+        user.answer = "allow"
+        assert (await call("find_chat", query="api"))["status"] == "done"
+        assert len(user.asks) == 2
+        gate.unattended = True
+        assert (await call("read_chat", chat=thread["id"]))["kind"] == "disabled"
+
+    run_async(burst())

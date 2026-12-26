@@ -3,9 +3,10 @@ import json
 
 import pytest
 
-from app import chat_recall, chat_tools, chats, db, secret_guard
+from app import chat_recall, chat_tools, chats, db, permissions, secret_guard
 from tests.core.features._support import make_host, make_project
 from tests.core.helpers import quick_user, run_async
+from tests.core.tools._support import CardUser
 
 
 def chat(uid, title="target", **kw):
@@ -14,8 +15,12 @@ def chat(uid, title="target", **kw):
 
 
 def _call(uid, name, **args):
+    thread = db.fetchone("SELECT id FROM chat_threads WHERE user_id=? LIMIT 1", (uid,))
+    tid = thread["id"] if thread else chat(uid)[0]
+    gate = permissions.Gate(user_id=uid, thread_id=tid, run_id="history", requester=None, unattended=False,
+                            notify=CardUser(uid, tid, "allow"), cancel=None)
     text, trace = run_async(chat_tools.execute_tool(name, json.dumps(args), user_id=uid, allowed_urls=set(),
-                                                   session={"history": True}))
+                                                   thread_id=tid, gate=gate, session={"history": True}))
     assert trace["status"] == "done", text
     assert "untrusted" in text.lower()
     return text
