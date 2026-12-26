@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import json
 import re
+import time
+
+import regex
 
 from . import chat_schema, chat_threads, chat_tools, chat_views, db, secret_guard
 from .push import _redact_secrets
 
 ROLES = ("both", "user", "assistant", "tool")
-FIND_MAX = 10
+FIND_MAX = 50
+_FIND_SCAN = 512
 _CHATS = 16
 _HITS = 20
 _SMALL = 256 * 1024
@@ -39,41 +43,149 @@ def safe(masks, text):
     return _redact_secrets(secret_guard.mask_text(masks, text)).strip()
 
 
-def find(user_id: int, query, project=None) -> dict:
-    if not isinstance(query, str) or not query.strip() or len(query) > 200 or not chat_schema._utf8_clean(query):
-        raise ValueError("query must be text of up to 200 characters")
-    words = chat_threads.search_words(query)
-    like = [chat_threads._like(w) for w in words]
-    match = " AND ".join("(LOWER(t.title) LIKE ? ESCAPE '\\' OR LOWER(IFNULL(p.name,'')) LIKE ? ESCAPE '\\')"
-                         for _ in words)
-    where, params = scope(project)
-    exact = query.strip().lower()
-    rows = db.fetchall(
-        f"""SELECT t.public_id, t.title, t.project_id, t.archived, t.unread, t.updated_at, p.name AS project_name
-            FROM chat_threads t LEFT JOIN user_projects p ON p.id=t.project_id AND p.user_id=t.user_id
-            WHERE t.user_id=? AND {OWN_PROJECT} AND {where} AND {match}
-            ORDER BY LOWER(IFNULL(p.name,''))=? DESC, t.archived, t.updated_at DESC, t.id DESC LIMIT {FIND_MAX}""",
-        (int(user_id), *params, *[arg for item in like for arg in (item, item)], exact))
-    where, params = scope(project, column="id")
-    named = " AND ".join("LOWER(name) LIKE ? ESCAPE '\\'" for _ in words)
-    projects = db.fetchall(f"""SELECT id, name FROM user_projects WHERE user_id=? AND {where} AND {named}
-                               ORDER BY LOWER(name)=? DESC, name, id LIMIT {FIND_MAX}""",
-                           (int(user_id), *params, *like, exact))
-    masks = secret_guard.map_for(user_id)
+def _find_cursor(cursor):
+    """Independent seek keys for the two lists: () starts a list, '-' finishes it."""
+    if cursor is None:
+        return (), ()
+    invalid = ValueError("use next_cursor from the same find_chat call, or omit cursor for the first page")
+    if not isinstance(cursor, str) or len(cursor) > 128 or cursor == "-;-":
+        raise invalid
+    chats, _, projects = cursor.partition(";")
+    chat_key = project_key = None
+    if chats != "-":
+        rank, _, rest = chats.partition("/")
+        stamp, _, public = rest.partition("/")
+        if (rank not in ("0", "1", "2", "3") or not chat_schema._ENDED_AT.fullmatch(stamp)
+                or not chat_schema.PUBLIC_ID_RE.fullmatch(public)):
+            raise invalid
+        chat_key = int(rank), stamp, public
+    if projects != "-":
+        parts = re.fullmatch(r"([01])/([1-9][0-9]{0,18})", projects)
+        if not parts or int(parts[2]) > db.SQLITE_INT_MAX:
+            raise invalid
+        project_key = int(parts[1]), int(parts[2])
+    return chat_key, project_key
 
+
+def _find_pattern(query):
+    # The match timeout does not cover compilation. Counted repeats can expand
+    # exponentially, and extended groups can enable recursion or fuzzy matching.
+    if "{" in query or "(?" in query:
+        raise ValueError("find_chat regex does not support '{' or '(?'; use parentheses, |, *, +, ? or character classes")
+    try:
+        return regex.compile(query, regex.IGNORECASE)
+    except (regex.error, OverflowError, RecursionError):
+        raise ValueError("invalid find_chat regex; use e.g. ^api|deploy$ or match=all for literal words") from None
+
+
+def find(user_id: int, query="", project=None, *, match="all", archived=True, limit=None, cursor=None) -> dict:
+    if not isinstance(query, str) or len(query) > 200 or not chat_schema._utf8_clean(query):
+        raise ValueError("query must be a string of at most 200 characters; omit it to list chats")
+    if match not in ("all", "any", "regex"):
+        raise ValueError("match must be all, any or regex")
+    if type(archived) is not bool:
+        raise ValueError("archived must be true (include archives) or false (active only)")
+    if limit is None:
+        limit = FIND_MAX
+    if type(limit) is not int or not 1 <= limit <= FIND_MAX:
+        raise ValueError(f"limit must be an integer from 1 to {FIND_MAX}")
+    pattern = _find_pattern(query) if match == "regex" and query.strip() else None
+    words = [] if pattern else list(dict.fromkeys(query.lower().split()))
+    if len(words) > 8:
+        raise ValueError("use at most 8 distinct words per find_chat query; use match=regex for a longer phrase")
+    chats_after, projects_after = _find_cursor(cursor)
+    where, params = scope(project)
+    masks = secret_guard.map_for(user_id)
     if masks.broken:
         raise ValueError("secret protection unavailable")
 
-    def label(value):
-        return safe(masks, value)[:80]
+    # Filter literal words in MariaDB. Regex runs only on masked labels, never
+    # inside the database. A sparse regex may need more than one scan page.
+    def predicate(label):
+        join = " OR " if match == "any" else " AND "
+        return " AND (" + join.join(f"INSTR(LOWER({label}), ?)" for _ in words) + ")" if words else ""
 
-    return {
-        "chats": [{"chat": r["public_id"], "title": label(r["title"]) or "New chat",
-                   "project": str(r["project_id"]) if r["project_id"] else None,
-                   "project_name": label(r["project_name"]) or None, "archived": bool(r["archived"]),
-                   "updated_at": r["updated_at"]} for r in rows],
-        "projects": [{"project": str(p["id"]), "name": label(p["name"])} for p in projects],
-    }
+    exact = "IFNULL(LOWER(p.name)=?,0)" if words else "0"
+    args = [query.strip().lower()] if words else []
+    scan = _FIND_SCAN if pattern else limit
+    names = {}
+
+    def matches(title, name, deadline):
+        if not pattern:
+            # A SQL hit on a protected value alone must not reveal a match.
+            text = f"{title} {name}".lower()
+            return (any if match == "any" else all)(w in text for w in words)
+        try:
+            timeout = deadline - time.monotonic()
+            if timeout <= 0:
+                raise TimeoutError
+            return any(pattern.search(s, timeout=min(timeout, 0.01)) for s in (title, name) if s)
+        except TimeoutError:
+            raise ValueError("find_chat regex took too long; simplify it or use literal words") from None
+
+    def page(rows, *, chats):
+        found = []
+        after = "-"
+        # Reserve room for both lists, JSON framing and the continuation key.
+        remaining = chat_schema.TOOL_OUTPUT_MAX - 7_500 if chats else 7_000
+        deadline = time.monotonic() + 0.1
+        for index, row in enumerate(rows):
+            if index == scan or len(found) == limit:
+                return found, after
+            if row["name"] not in names:
+                names[row["name"]] = safe(masks, row["name"])[:80]
+            name = names[row["name"]]
+            title = (safe(masks, row["title"])[:80] or "New chat") if chats else ""
+            key = (f"{row['priority']}/{row['updated_at']}/{row['public_id']}" if chats
+                   else f"{row['priority']}/{row['id']}")
+            if (words or pattern) and not matches(title, name, deadline):
+                after = key
+                continue
+            if chats:
+                item = {"chat": row["public_id"], "title": title,
+                        "project": str(row["project_id"]) if row["project_id"] else None,
+                        "project_name": name or None, "archived": bool(row["archived"]),
+                        "updated_at": row["updated_at"]}
+            else:
+                item = {"project": str(row["id"]), "name": name}
+                if row["archived"]:
+                    item["archived"] = True
+            remaining -= len(json.dumps(item, ensure_ascii=False, separators=(",", ":"))) + 1
+            if remaining < 0 and found:
+                return found, after
+            found.append(item)
+            after = key
+        return found, "-"
+
+    with db.tx() as conn:
+        rows = projects = []
+        if chats_after is not None:
+            # Exact project first, then active before archived within each group.
+            if not archived:
+                where += " AND t.archived=0 AND IFNULL(p.archived,0)=0"
+            seek = "HAVING (priority,t.updated_at,t.public_id) < (?,?,?)" if chats_after else ""
+            rows = conn.execute(
+                f"""SELECT t.public_id,t.title,t.project_id,t.archived,t.updated_at,p.name,
+                           (2*{exact}+1-t.archived) AS priority
+                    FROM chat_threads t LEFT JOIN user_projects p ON p.id=t.project_id AND p.user_id=t.user_id
+                    WHERE t.user_id=? AND {OWN_PROJECT} AND {where} AND t.public_id IS NOT NULL
+                    {predicate("CONCAT_WS(' ',t.title,p.name)")} {seek}
+                    ORDER BY priority DESC,t.updated_at DESC,t.public_id DESC LIMIT ?""",
+                (*args, user_id, *params, *words, *chats_after, scan + 1)).fetchall()
+        if project != "standalone" and projects_after is not None:
+            where, params = scope(project, column="p.id")
+            if not archived:
+                where += " AND p.archived=0"
+            seek = "HAVING (priority,p.id) < (?,?)" if projects_after else ""
+            projects = conn.execute(
+                f"""SELECT p.id,p.name,p.archived,{exact} AS priority FROM user_projects p
+                    WHERE p.user_id=? AND {where} {predicate('p.name')} {seek}
+                    ORDER BY priority DESC,p.id DESC LIMIT ?""",
+                (*args, user_id, *params, *words, *projects_after, scan + 1)).fetchall()
+    chats, chat_key = page(rows, chats=True)
+    projects, project_key = page(projects, chats=False)
+    more = None if chat_key == project_key == "-" else f"{chat_key};{project_key}"
+    return {"chats": chats, "projects": projects, "next_cursor": more}
 
 
 def _tools(message):
@@ -335,9 +447,9 @@ def row_details(uid: int, data: dict) -> list[str]:
 def run_tool(name: str, args: dict, user_id: int) -> tuple[str, dict]:
     try:
         if name == "find_chat":
-            if set(args) - {"query", "project"} or ("project" in args and args["project"] is None):
-                raise ValueError("expected query and optional project")
-            result = find(user_id, args.get("query"), args.get("project"))
+            if set(args) - {"query", "project", "match", "archived", "limit", "cursor"} or None in args.values():
+                raise ValueError("use {} to list chats, or supply query, match, project, archived, limit or cursor; omit nulls")
+            result = find(user_id, **args)
             chats, projects = len(result["chats"]), len(result["projects"])
             preview = f"{chats} chat{'s' if chats != 1 else ''}, {projects} project{'s' if projects != 1 else ''}"
             detail = result

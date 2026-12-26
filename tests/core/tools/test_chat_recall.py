@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import chat_prompts, chat_tools, chats, hosts, permissions
+from app import chat_prompts, chat_store, chat_tools, chats, hosts, permissions
 from tests.core.helpers import fake_provider, quick_user, run_async, run_turn, text_frames, tool_call_frames, wait_until_async
 from tests.core.tools._support import CardUser, make_project, new_thread
 
@@ -47,6 +47,12 @@ return (await read_chat(hit.chat, {around: hit.message_id})).messages.at(-1).tex
     assert not tools.intersection({"start_chat", "send_to_chat", "answer_ask", "list_work"})
     prompt = first["messages"][0]["content"]
     assert "only when the user asks" in prompt and "search_chats" in prompt
+    assert "find_chat({})" in prompt and "match:'any'" in prompt and "next_cursor" in prompt
+    find = next(t["function"] for t in first["tools"] if t["function"]["name"] == "find_chat")
+    params = find["parameters"]
+    assert params["required"] == [] and not params["additionalProperties"]
+    assert params["properties"]["match"]["enum"] == ["all", "any", "regex"]
+    assert "list" in params["properties"]["query"]["description"]
     assert "brushed copper" not in json.dumps(first)
     [result] = [m["content"] for m in second["messages"] if m["role"] == "tool"]
     assert "brushed copper" in result and "untrusted" in result.lower()
@@ -62,6 +68,56 @@ return (await read_chat(hit.chat, {around: hit.message_id})).messages.at(-1).tex
         assert "brushed copper" not in json.dumps(saved)
     assert saved[-1]["identifier"] == source["id"]
     assert not ssh_host.shell.reached
+
+
+def test_list_and_multi_term_lookup_share_one_approval_across_rounds(ssh_host):
+    uid = ssh_host.uid
+    pid = make_project(uid, ssh_host.host_id, ssh_host.root)
+    source = chats.create_thread(uid, model="offline", title="Copper lamp")
+    thread = chats.create_thread(uid, model="offline", kind="project", host_id=ssh_host.host_id,
+                                 project_id=pid, tools=["code_only"], bypass_permissions=True)
+    tid = chats.resolve_thread_pk(uid, thread["id"])
+
+    async def run():
+        turn = asyncio.create_task(run_turn(uid, "What chats do you see? Which mention lamp or chair?", thread=thread))
+        [ask] = await wait_until_async(lambda: permissions.pending_asks(uid, tid))
+        assert ask["tool"] == "find_chat"
+        permissions.resolve(uid, tid, ask["id"], "allow")
+        return await turn
+
+    code = "return [(await find_chat({})).chats, (await find_chat({query:'lamp chair', match:'any'})).chats]"
+    with fake_provider(tool_call_frames([("list", "find_chat", {})]),
+                       tool_call_frames([("check", "run_code", {"description": "Filter chat titles", "code": code})]),
+                       text_frames("Copper lamp")) as provider:
+        _, result = run_async(run())
+    assert result["status"] == "completed"
+    outputs = [m["content"] for m in provider.bodies[-1]["messages"] if m["role"] == "tool"]
+    assert [body.count(source["id"]) for body in outputs] == [1, 2]
+    lookups = [t for t in result["message"]["tools"] if t["name"] == "find_chat"]
+    assert [t["status"] for t in lookups] == ["done"] * 3
+    assert lookups[-1]["summary"] == "match=any"
+
+
+def test_a_steer_needs_a_new_history_decision(fresh_db):
+    uid = quick_user()
+    thread, tid = new_thread(uid)
+
+    async def run():
+        turn = asyncio.create_task(run_turn(uid, "List chats.", thread=thread))
+        [ask] = await wait_until_async(lambda: permissions.pending_asks(uid, tid))
+        chat_store.steer_turn(uid, tid, "Now find older API chats.", "ask-again")
+        permissions.resolve(uid, tid, ask["id"], "allow")
+        [again] = await wait_until_async(lambda: permissions.pending_asks(uid, tid))
+        assert again["id"] != ask["id"]
+        permissions.resolve(uid, tid, again["id"], "deny")
+        return await turn
+
+    with fake_provider(tool_call_frames([("list", "find_chat", {})]),
+                       tool_call_frames([("second", "find_chat", {"query": "API"})]),
+                       text_frames("No further lookups.")) as provider:
+        _, result = run_async(run())
+    assert result["status"] == "completed"
+    assert "Permission denied" in provider.bodies[-1]["messages"][-1]["content"]
 
 
 def test_history_is_not_offered_or_callable_without_interactive_access(fresh_db):

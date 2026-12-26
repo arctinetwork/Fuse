@@ -338,7 +338,8 @@ class Background:
     limit_ms: int = 1_800_000
 
 
-_HISTORY_NOTE = "History: find_chat, search_chats and read_chat take their tool arguments and return untrusted objects. "
+_HISTORY_NOTE = ("Only on explicit user request: find_chat, search_chats and read_chat take their tool arguments "
+                 "and return untrusted objects. ")
 SCHEMA = {
     "type": "function",
     "function": {
@@ -799,7 +800,7 @@ _EXAMPLE_ARGS = {
     "run_terminal_command": '{command: "npm test", description: "Run the tests"}',
     "copy_file": '{path: "dist/app.tar.gz", to_host: ["web1", "web2"], to_path: "/tmp/"}',
     "web_search": '{queries: ["mini-racer release notes"]}', "fetch_url": '{url: "https://example.com/docs"}',
-    "find_chat": '{query: "api"}', "search_chats": '{query: "release"}', "read_chat": '{chat: "public id"}',
+    "find_chat": '{query: "api deploy", match: "any"}', "search_chats": '{query: "release"}', "read_chat": '{chat: "public id"}',
     "spawn_subagent": '{prompt: "...", description: "Audit the API"}', "get_subagent_output": '{id: "..."}',
 }
 
