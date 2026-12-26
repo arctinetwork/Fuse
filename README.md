@@ -22,7 +22,7 @@ One OpenAI-compatible endpoint, a chat that searches the web and writes code on 
 
 <br>
 
-<img src="docs/screenshots/hero.png" alt="Fuse chat in the Desktop view: a sessions sidebar, and a reply whose 15 opened steps read, search, edit, create files and run commands, two of them failed" width="900">
+<img src="docs/screenshots/hero.png" alt="Fuse Desktop view with sessions grouped by project and an expanded code diff for a faster activity feed" width="900">
 
 </div>
 
@@ -116,12 +116,16 @@ Installable web app, a desktop app, and live sync across tabs and devices.
 
 ### Three views, one agent
 
-<img src="docs/screenshots/view-console.png" alt="The same chat in the Console view: Update, Bash and Web Search rows opened, with a red and green diff and a failed command's output" width="49%"> <img src="docs/screenshots/view-tail.png" alt="The same chat in the Tail view: one line per call, and the edit's diff in the side pane" width="49%">
+Switch views under **Appearance › Layout**. **Desktop**, shown at the top,
+groups sessions by project and includes an inspector.
 
-Pick how the chat looks under Appearance › Layout: **Console**, dense and
-terminal-like (left); **Tail**, one line per call with its output in a side
-pane (right); or **Desktop**, a native coding-app window with a sessions
-sidebar and an inspector (top).
+**Console** keeps commands, diffs and results inline in a terminal-style chat.
+
+<img src="docs/screenshots/view-console.png" alt="Fuse Console view with pinned chats, an inline diff and a table comparing query counts and latency before and after the edit" width="100%">
+
+**Tail** shows one line per tool call. Select a call to see its output in the side pane.
+
+<img src="docs/screenshots/view-tail.png" alt="Fuse Tail view with one line per call and the code diff in the side pane" width="100%">
 
 ### Chat backups
 
