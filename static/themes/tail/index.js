@@ -132,6 +132,7 @@ export function createTailTheme(runtime) {
     set liveDockShowFrame(value) { runtime.liveDockShowFrame = value; },
     get liveDockSpin() { return runtime.liveDockSpin; },
     get log() { return runtime.log; },
+    get pendingSend() { return runtime.pendingSend; },
     get reduceMotion() { return runtime.reduceMotion; },
     get root() { return runtime.root; },
     get runIsActive() { return runtime.runIsActive; },
@@ -535,6 +536,7 @@ export function createTailTheme(runtime) {
   Object.assign(theme, createTurnExtras({
     get compactionMarkHtml() { return theme.compactionMarkHtml; },
     get escapeHtml() { return runtime.escapeHtml; },
+    get renderUser() { return theme.renderUser; },
   }));
   createTerminalDock();
   createPane({

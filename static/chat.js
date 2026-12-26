@@ -175,6 +175,7 @@ const mic = S.config?.speech ? await import('./chat/dictation.js') : null;
     get pendingFullPaint() { return S.pendingFullPaint; },
     set pendingFullPaint(value) { S.pendingFullPaint = value; },
     get pendingToolPaint() { return transcript.pendingToolPaint; },
+    get pendingSend() { return S.pendingSend; },
     set pendingToolPaint(value) { transcript.pendingToolPaint = value; },
     get permCardCopy() { return perms.permCardCopy; },
     get permCardSignature() { return perms.permCardSignature; },

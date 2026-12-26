@@ -278,9 +278,15 @@ export function createSend(ctx) {
     // identity, and a failed request never leaves a phantom saved message.
     const pending = fromHtml(ui.pendingSendHtml(text || `${attachments.length} attachment(s)`, attachments));
     S.log.after(pending);
+    S.pendingSend = pending;
     transcript.setActive(true);
+    // The box keeps the sent text and files (they are the retry) but looks
+    // emptied at once, so it does not shrink a beat later under the reply.
+    if (ownsComposer || (opts?.clearComposer && S.input.value === text)) S.root.classList.add("is-composer-sent");
+    ui.syncLiveDock();
+    window.fuseAnnounce?.("Sending");
     // The dock's height with the sent text gone, before the scroll measures it.
-    composer.syncDockSpace();
+    composer.resizeInput();
     // Send now from the queue keeps a paused reader's position: the interrupt
     // transition must not yank the viewport to the bottom.
     if (!opts || opts.follow !== false) {
@@ -450,6 +456,9 @@ export function createSend(ctx) {
       return false;
     } finally {
       pending.remove();
+      S.pendingSend = null;
+      S.root.classList.remove("is-composer-sent");
+      ui.syncLiveDock();
       if (ownsComposer) S.input.readOnly = false;
       if (opts?.progress) picker.releaseHint("turn");
       // `sending` is global, not per thread: a navigation away mid-send must

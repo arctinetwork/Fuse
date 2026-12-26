@@ -22,12 +22,14 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const COLLABORATORS = ['composer', 'context', 'net', 'overlays', 'panels', 'picker', 'sidebar', 'sync', 'transcript', 'ui'];
 const deps = (named) => Object.assign(Object.fromEntries(COLLABORATORS.map((k) => [k, stub()])), { traces: stub({ runIsActive }) }, named);
 
+const classList = (set = new Set()) => ({ add: (name) => set.add(name), remove: (name) => set.delete(name), contains: (name) => set.has(name) });
+
 function baseState(overrides = {}) {
   localStorage.clear();
   Object.assign(S, {
     currentId: 't', generation: 1, sending: false, loading: false, streaming: false, activeRun: null, stoppingRunId: '',
     pendingTurns: new Map(), queuedTurns: [], acceptedQueueCommands: new Set(), sendNowRuns: new Set(), locallyStoppedRuns: new Set(),
-    queueEl: null, queueListEl: null, agentsRows: [], modelId: 'offline',
+    queueEl: null, queueListEl: null, agentsRows: [], modelId: 'offline', root: { classList: classList() }, pendingSend: null,
   }, overrides);
 }
 
@@ -389,4 +391,30 @@ test('a message too large for this browser\'s storage waits on the server, or re
     await tick();
     assert.deepEqual([S.queuedTurns.length, S.input.value, S.pendingAttachments], [0, 'again', [image]]);
   } finally { localStorage.setItem = real; }
+});
+
+test('a send is pending, with its text out of the composer, only until the server answers', async () => {
+  global.document = { createElement: () => ({ content: { firstElementChild: { remove: noop } } }) };
+  global.requestAnimationFrame = (fn) => { fn(); return 0; };
+  try {
+    baseState({ messages: [], serverRevision: 1, pendingAttachments: [], drafts: new Map(), draftFiles: new Map(), input: { value: 'hello', readOnly: false }, log: { after: noop }, navigation: 0 });
+    const state = () => [Boolean(S.pendingSend), S.root.classList.contains('is-composer-sent')];
+    let inFlight;
+    const drawn = [];
+    const send = createSend(deps({
+      net: stub({ requireLive: () => true, api: async () => { inFlight = state(); throw Object.assign(new Error('Down'), { status: 503 }); } }),
+      panels: stub({ enabledTools: () => [] }),
+      sidebar: stub({ snapshotMessages: () => [] }),
+      sync: stub({ flushPending: async () => {}, setPendingTurn: (v) => { S.pendingTurn = v; } }),
+      ui: stub({ syncLiveDock: () => drawn.push(state()) }),
+      queue: stub(),
+    }));
+    assert.equal(await send.completeTurn('hello', null), false);
+    assert.deepEqual(inFlight, [true, true]);
+    assert.deepEqual(drawn, [[true, true], [false, false]], 'the status line is drawn at both ends');
+    assert.equal(S.input.value, 'hello', 'a failed send keeps its text');
+  } finally {
+    delete global.document;
+    delete global.requestAnimationFrame;
+  }
 });

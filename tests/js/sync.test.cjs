@@ -610,7 +610,7 @@ test('opening a chat restores context and tools before mirroring its queue', asy
     tools: ['code_none'], model: 'new', reasoning_effort: 'high' };
   baseState({ currentId: 'a', threadContext: 'for a', codeMode: 'mixed', searchOn: true, modelsById: new Map([['new', {}]]),
     threads: [target], archivedThreads: [], drafts: new Map(), draftFiles: new Map(), permCards: new Map(), input: { value: '' },
-    root: { classList: { contains: () => false }, querySelector: () => null }, socket: null, searchOpen: false });
+    root: { classList: { contains: () => false, add: noop, remove: noop }, querySelector: () => null }, socket: null, searchOpen: false });
   writeQueueItem('b', { id: 'queued', text: 'next', created: Date.now() });
   const posted = [];
   const net = stub({ fetchThreadSnapshot: async () => target, api: async (path, opts) => { posted.push(JSON.parse(opts.body)); return {}; } });
@@ -631,7 +631,7 @@ test('a cold chat is usable before its meter arrives and a late meter cannot cha
     meter_pending: true, messages: [{ id: 'u', role: 'user', content: id }] }));
   baseState({ threads: rows, archivedThreads: [], modelsById: new Map([['m', {}]]), drafts: new Map(), draftFiles: new Map(),
     permCards: new Map(), input: { value: '' }, socket: null, searchOpen: false,
-    root: { classList: { contains: () => false }, querySelector: () => null } });
+    root: { classList: { contains: () => false, add: noop, remove: noop }, querySelector: () => null } });
   const pending = [], accepted = [];
   const net = stub({ fetchThreadSnapshot: async id => rows.find(row => row.id === id),
     api: () => new Promise(resolve => pending.push(resolve)) });
@@ -673,7 +673,7 @@ test('Send appends to a streamed tail; the prefix preserves live progress and co
   const full = { id: 'long', revision: 3, event_cursor: 10, thread_cursor: 9, messages: rows, running: false, model: 'm' };
   baseState({ threads: [full], archivedThreads: [], modelsById: new Map([['m', {}]]), drafts: new Map(), draftFiles: new Map(),
     permCards: new Map(), input: { value: '' }, socket: null, searchOpen: false, loadEpoch: 0,
-    root: { classList: { contains: () => false }, querySelector: () => null } });
+    root: { classList: { contains: () => false, add: noop, remove: noop }, querySelector: () => null } });
   let finish, posted;
   const net = stub({ requireLive: () => true, fetchThreadSnapshot: (id, show) => new Promise(resolve => {
     finish = () => resolve(full);

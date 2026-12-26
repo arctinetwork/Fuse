@@ -120,6 +120,7 @@ export function createConsoleTheme(runtime) {
     get liveDockSpin() { return runtime.liveDockSpin; },
     get log() { return runtime.log; },
     get mainAgentAsking() { return runtime.mainAgentAsking; },
+    get pendingSend() { return runtime.pendingSend; },
     get permLeftS() { return runtime.permLeftS; },
     get reduceMotion() { return runtime.reduceMotion; },
     get root() { return runtime.root; },
@@ -532,6 +533,7 @@ export function createConsoleTheme(runtime) {
   Object.assign(theme, createTurnExtras({
     get compactionMarkHtml() { return theme.compactionMarkHtml; },
     get escapeHtml() { return runtime.escapeHtml; },
+    get renderUser() { return theme.renderUser; },
   }));
   createTerminalDock();
   return {

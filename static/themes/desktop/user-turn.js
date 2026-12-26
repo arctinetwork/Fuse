@@ -113,7 +113,7 @@ function renderUser(msg, index) {
         article.appendChild(more);
       }
     }
-    if (index >= 0 && !msg.noActions) {
+    if ((index >= 0 || msg.sending) && !msg.noActions) {
       const foot = document.createElement("div");
       foot.className = "chat-console-turn dk-user-foot";
       foot.innerHTML = "<time></time>" + deps.userActionsHtml(Boolean(msg.content));
