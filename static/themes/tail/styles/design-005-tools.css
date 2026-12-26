@@ -90,9 +90,18 @@ html[data-chat-view="tail"] .chat[data-view="tail"] .chat-step.is-think .chat-co
 
 html[data-chat-view="tail"] .chat[data-view="tail"] .chat-step.is-think .chat-code-head .chat-icon-btn { width: calc(1.25rem * var(--chat-text-scale, 1)); height: calc(1.25rem * var(--chat-text-scale, 1)); min-height: calc(1.25rem * var(--chat-text-scale, 1)); padding: 0; }
 
-html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-pending-send small {
-  margin: 0.15rem 0 0.3rem 0.75rem;
-}
+/* A send in flight sits where its accepted turn will: one log gap under the
+   last turn, straight above the status line. */
+html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-thread > .chat-pending-send { margin-top: 1.35rem; padding-block: 0; padding-inline: 1rem; }
+html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-thread > .chat-log:empty + .chat-pending-send { margin-top: 0; }
+@media (max-width: 800px) { html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-thread > .chat-pending-send { padding-inline: 0.5rem; } }
+/* A reply that draws nothing yet (its thought just began) adds no gap. */
+html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-turn.is-arriving.is-assistant:not(:has(> .chat-assistant > :not([hidden], .chat-flow:empty))) { display: none; }
+/* The composer looks emptied with the send. The text and files stay in it
+   until the server accepts the turn (they are the retry). */
+html[data-chat-view="tail"] body.is-chat .chat.is-composer-sent[data-view="tail"] :is(.chat-attach-list, .chat-blocks) { display: none !important; }
+html[data-chat-view="tail"] body.is-chat .chat.is-composer-sent[data-view="tail"] .chat-compose > textarea { display: block !important; color: transparent !important; -webkit-text-fill-color: transparent; caret-color: transparent; }
+html[data-chat-view="tail"] body.is-chat .chat.is-composer-sent[data-view="tail"] .chat-compose-mirror { visibility: hidden; }
 
 @media (max-width: 1100px) {
   html[data-chat-view="tail"] .chat[data-view="tail"] .chat-picker-btn small { display: none; }

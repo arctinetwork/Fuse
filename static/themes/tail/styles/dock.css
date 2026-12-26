@@ -135,7 +135,15 @@ html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .cha
 html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow-n { color: var(--mute); font: 12px var(--code); text-align: right; }
 html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow + .chat-qrow .chat-qrow-text { color: color-mix(in srgb, var(--mist) 72%, var(--mute)); }
-html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow:is(.is-sending, .is-immediate) .chat-qrow-text { color: var(--brass); }
+/* On its way: grey with the status line's gleam. */
+html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow.is-sending .chat-qrow-text {
+  background: linear-gradient(108deg, var(--mute) 0 42%, var(--mist) 50%, var(--mute) 58% 100%) 0 0 / 260% 100% no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: chat-shimmer 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow.is-sending .chat-qrow-text { animation: none; background: none; color: var(--mute) !important; } }
 html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow-meta { display: inline-flex; justify-self: end; align-items: center; gap: 8px; color: var(--mute); font-size: 12px; }
 html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow-att { display: inline-flex; align-items: center; gap: 3px; }
 html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] .chat-dock .chat-qrow .chat-queue-state { color: var(--mute); font: 12px var(--sans); }

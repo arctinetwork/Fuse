@@ -99,7 +99,8 @@ export function createInput(ctx) {
   function measureInput(typed) {
     atFloor = false;
     // Hidden behind the code-block fields, which fit themselves (blocks.js).
-    if (S.input.closest("[data-chat-compose]")?.classList.contains("is-blocks")) {
+    const sent = S.root.classList.contains("is-composer-sent");
+    if (!sent && S.input.closest("[data-chat-compose]")?.classList.contains("is-blocks")) {
       // Expanding moves the fields' padding: they refit on the metrics event.
       if (syncComposerExpanded(0, 0)) document.dispatchEvent(new CustomEvent("fuse-composer-metrics"));
       return;
@@ -126,7 +127,8 @@ export function createInput(ctx) {
     dockSpaceLocked = true;
     S.input.style.height = "auto";
     const flipped = syncComposerExpanded(line, pad);
-    const nextHeight = Math.min(Math.max(S.input.scrollHeight, min), Math.max(min, max)) + "px";
+    // Sent text still in the box takes no more room than an empty box.
+    const nextHeight = Math.min(Math.max(sent ? Math.round(line + pad) : S.input.scrollHeight, min), Math.max(min, max)) + "px";
     // The height:auto measure collapses a wrapped field to one row for an
     // instant. Where the dock is in flow (Console) that grows the transcript,
     // and the browser clamps its scrollTop to the new max. Restore it before
@@ -167,7 +169,7 @@ export function createInput(ctx) {
     function syncComposerExpanded(line, pad) {
     const expanded = S.root.classList.contains("is-composer-expanded");
     let next = false;
-    if (S.input.value) {
+    if (S.input.value && !S.root.classList.contains("is-composer-sent")) {
       if (expanded || S.input.value.includes("\n")) next = true;
       else next = S.input.scrollHeight - pad > line * 1.5;
     }
@@ -294,7 +296,7 @@ export function createInput(ctx) {
   }
 
     function syncComposer() {
-    const hasText = Boolean(S.input.value.trim());
+    const hasText = Boolean(S.input.value.trim()) && !S.root.classList.contains("is-composer-sent");
     const hasAttach = S.pendingAttachments.length > 0;
     const stop = S.streaming && !(hasText || hasAttach);
     S.sendBtn.disabled = S.streaming ? false : S.sending || S.loading || !(hasText || hasAttach) || !S.allModels.length || !net.isLive();

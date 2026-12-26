@@ -712,13 +712,6 @@ html:where(.is-chat-root[data-chat-view="console"])[data-chat-backdrop]:not([dat
   align-items: center;
   justify-content: center;
 }
-:where(html.is-chat-root[data-chat-view="console"]) .chat-pending-send small {
-  display: block;
-  color: var(--steel);
-  font-family: var(--mono);
-  font-size: 11px;
-  margin-top: 6px;
-}
 /* The fold's "… +N lines" marker stays visible while the row is folded: it
    is the disclosure that says how much output is hidden, and the row's
    expander. The expanded state hides the whole preview instead. *//* A fold whose only content is its hidden body (the settled skill load)

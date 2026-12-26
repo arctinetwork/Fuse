@@ -423,6 +423,7 @@ html[data-chat-view="tail"] body.is-chat .chat[data-view="tail"] {
   & .chat-latest:focus-visible { outline: 2px solid var(--tl-ac) !important; outline-offset: 2px; }
   & .chat-sync { min-height: 1.5rem; padding: 0 0.35rem 0 0.6rem !important; gap: 0.5rem !important; border: 1px solid var(--line) !important; border-radius: var(--tl-r) !important; background: var(--panel) !important; color: var(--status-live) !important; font: 0.75rem/1 var(--mono) !important; text-transform: none !important; letter-spacing: 0 !important; }
   & .chat-sync [data-sync-label] { color: inherit !important; font: inherit !important; text-transform: none !important; letter-spacing: 0 !important; }
+  & .chat-sync:is([data-sync-state="connecting"], [data-sync-state="reconnecting"]) [data-sync-label] { color: var(--mute) !important; }
   & .chat-sync [data-sync-label]::before { border-radius: 50% !important; }
   & .chat-sync:is(.is-fault, [data-sync-state="disconnected"]) { border-color: color-mix(in srgb, var(--fault) 45%, var(--line)) !important; color: var(--fault) !important; }
   & .chat-sync button { min-height: 1.25rem; padding: 0 0.5rem !important; border: 1px solid var(--tl-line2) !important; border-radius: var(--tl-r-in) !important; background: none !important; color: var(--mist) !important; font: inherit !important; text-transform: none !important; }

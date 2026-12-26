@@ -235,6 +235,7 @@
   background: none;
   animation: chat-spin 0.85s linear infinite;
 }
+:where(html.is-chat-root[data-chat-view="console"]) .chat .chat-sync:is([data-sync-state="connecting"], [data-sync-state="reconnecting"]) [data-sync-label] { color: var(--mute); }
 :where(html.is-chat-root[data-chat-view="console"]) .chat-sync[data-sync-state="disconnected"],
 :where(html.is-chat-root[data-chat-view="console"]) .chat-sync[data-sync-state="disconnected"] [data-sync-label] {
   color: var(--brass);

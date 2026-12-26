@@ -226,6 +226,9 @@ function initState() {
   // came over the socket before the reply (turns/send.js, sync/stream.js).
   S.sendingThread = "";
   S.sendRaced = false;
+  // The sent message drawn until the server accepts it; the status line says
+  // "Sending" while it is there (turns/send.js).
+  S.pendingSend = null;
   S.loading = false;
   S.partialTranscript = false;
   S.historyTail = null;

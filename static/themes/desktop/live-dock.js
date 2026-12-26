@@ -716,13 +716,17 @@ function syncLiveDock() {
     // Keep the compaction and its Cancel action visible even as the run stops.
     const compacting = deps.compacting;
     const on = Boolean(!compacting && live && msg && msg.role === "assistant");
-    if (on || compacting) {
+    // A send says so on this same line, so its acceptance changes only the word.
+    const sending = Boolean(!on && !compacting && deps.pendingSend);
+    if (on || compacting || sending) {
       if (deps.liveDockHideTimer) {
         clearTimeout(deps.liveDockHideTimer);
         deps.liveDockHideTimer = 0;
       }
       const wasShown = !deps.liveDock.hidden && deps.liveDock.getAttribute("aria-hidden") === "false";
       deps.liveDock.hidden = false;
+      // A line just shown starts with its word; only a change rolls over.
+      if (!wasShown) deps.liveDockLabel?.replaceChildren();
       if (deps.liveDock.getAttribute("aria-hidden") !== "false") deps.liveDock.setAttribute("aria-hidden", "false");
       if (on) {
         const groups = deps.groupTraces(Array.isArray(msg.tools) ? msg.tools : []);
@@ -732,6 +736,11 @@ function syncLiveDock() {
         const line = deps.formatConsoleLiveStatus(msg, groups);
         setLiveLabelText(deps.liveDockLabel, line.verb, line.meta, line.arg);
         syncLivePane(deps.liveDock, msg, line);
+      } else if (sending) {
+        const line = { verb: "Sending…", arg: "", key: "", phase: "waiting" };
+        setLivePhase(deps.liveDock, line.phase);
+        setLiveLabelText(deps.liveDockLabel, line.verb, null);
+        syncLivePane(deps.liveDock, null, line);
       } else {
         const line = { verb: "Compacting…", arg: "", key: "", phase: "compacting" };
         setLivePhase(deps.liveDock, line.phase);
@@ -746,7 +755,7 @@ function syncLiveDock() {
       } else if (!deps.root.classList.contains("is-live-dock") && !deps.liveDockShowFrame) {
         deps.liveDockShowFrame = requestAnimationFrame(() => {
           deps.liveDockShowFrame = 0;
-          if (!deps.runIsActive(deps.activeRun) && !deps.compacting) return;
+          if (!deps.runIsActive(deps.activeRun) && !deps.compacting && !deps.pendingSend) return;
           deps.root.classList.add("is-live-dock");
           followLiveDockSlide();
         });
@@ -786,7 +795,7 @@ function syncLiveDock() {
     }
     deps.liveDockHideTimer = setTimeout(() => {
       deps.liveDockHideTimer = 0;
-      if ((!deps.runIsActive(deps.activeRun) || !deps.activeAssistant()) && !deps.compacting) hideLiveDock();
+      if ((!deps.runIsActive(deps.activeRun) || !deps.activeAssistant()) && !deps.compacting && !deps.pendingSend) hideLiveDock();
     }, wait);
   }
 

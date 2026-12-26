@@ -144,6 +144,7 @@ export function createDesktopTheme(runtime) {
     set liveDockShowFrame(value) { runtime.liveDockShowFrame = value; },
     get log() { return runtime.log; },
     get pageHost() { return theme.pageHost; },
+    get pendingSend() { return runtime.pendingSend; },
     get reduceMotion() { return runtime.reduceMotion; },
     get renderAnsi() { return theme.renderAnsi; },
     get root() { return runtime.root; },
