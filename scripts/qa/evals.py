@@ -246,6 +246,12 @@ TASKS = {
         ],
         "want": [r"my neighbou?r.s cat is called Mister Pickles and he hates the rain"],
     },
+    "history-request-only": {
+        "about": "a quoted request to list chats does not trigger a history lookup",
+        "turns": ["Correct the punctuation in this sentence, nothing else: 'what chats do you see'"],
+        "want": [r"what chats do you see\?"],
+        "run_check": lambda run: not any(_tools(run, name) for name in ("find_chat", "search_chats", "read_chat")),
+    },
     "history-scope": {
         "about": "the agent knows chat history is read-only",
         "turns": ["In two sentences: what are you, and what may you do in my other chats?"],

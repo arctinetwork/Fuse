@@ -4,9 +4,10 @@ argv[1] is the isolate heap limit in MB. stdin/stdout carry JSON lines. Once
 sandboxed the worker answers {"ready": true}; the parent then sends runs:
 {"run": n, "code": ..., "budget": chars, "part": chars, "shells": {host: "bash" |
 "powershell"}}. Each helper call goes out as {"call": k, "run": n, "name":
-..., "args": "<json>", "pending": [that run's calls still without a reply]}
-and waits for {"reply": k, "body": "<json>"}; a run ends with {"done":
-<outcome>, "run": n}, whose "kind" (memory) and "held" (the top-level names
+..., "args": "<json>", "pending": [...]} and waits for {"reply": k, "body":
+"<json>"}. For a change, pending lists the run's earlier changes still without
+replies; otherwise it is empty. A run ends with {"done": <outcome>, "run": n},
+whose "kind" (memory) and "held" (the top-level names
 the context holds after it, __fuse_held) only the worker sets,
 {"parsed": n} says V8 took a run's code (it parsed and started), and
 {"end": n} tells the worker a run the parent ended is over (code it left
@@ -38,6 +39,8 @@ from pathlib import Path
 HISTORY_HELPERS = ("find_chat", "search_chats", "read_chat")
 HELPERS = ("read_file", "list_dir", "grep", "glob", "write_file", "search_replace", "run_terminal_command", "copy_file",
            "web_search", "fetch_url", "spawn_subagent", "get_subagent_output", *HISTORY_HELPERS)
+# Changes keep their order per host; the parent gates them against pending changes.
+MUTATING = ("write_file", "search_replace", "run_terminal_command", "copy_file")
 # The argument a bare string stands for: read_file("a.py"), grep("TODO").
 _STRING_ARG = {"read_file": "path", "list_dir": "path", "grep": "pattern", "glob": "pattern",
                "run_terminal_command": "command", "web_search": "query", "fetch_url": "url",
@@ -523,15 +526,24 @@ const stackNow = (depth) => {
 // in its place when a run starts, which settles with it through functions: V8 ends an async stack there. Code behind
 // it that still goes then never has the run that awaits it on its stack, and stops as its own ended run does.
 const NESTED_DEPTH = 2, apart = new WeakSet();
-const setApart = (holder, depth) => {
-  for (const key of Array.isArray(holder) ? Array(Math.min(holder.length, 1000)).keys() : Object.keys(holder)) {
+// Keep the callbacks from capturing a loop variable on every property scan.
+const wrapPromise = (p) => new Promise((res, rej) => { then.call(p, (x) => res(x), (e) => rej(e)); });
+const setApart = (holder, depth, scanned) => {
+  // A shallower alias can reach promises beyond the first visit's depth limit.
+  const previous = scanned.get(holder);
+  if (previous !== undefined && previous <= depth) return;
+  scanned.set(holder, depth);
+  const keys = Array.isArray(holder) ? null : Object.keys(holder);
+  const count = keys ? keys.length : Math.min(holder.length, 1000);
+  for (let i = 0; i < count; i++) {
+    const key = keys ? keys[i] : i;
     try {
       const d = Object.getOwnPropertyDescriptor(holder, key), v = d && d.value;
       if (v === null || typeof v !== "object" || apart.has(v)) continue;
       if (Object.getPrototypeOf(v) === Promise.prototype) {
-        holder[key] = new Promise((res, rej) => { then.call(v, (x) => res(x), (e) => rej(e)); });
+        holder[key] = wrapPromise(v);
         apart.add(holder[key]);
-      } else if (depth < NESTED_DEPTH && (Array.isArray(v) || plain(v))) setApart(v, depth + 1);
+      } else if (depth < NESTED_DEPTH && (Array.isArray(v) || plain(v))) setApart(v, depth + 1, scanned);
     } catch (_) {}
   }
 };
@@ -1037,7 +1049,7 @@ const fail = (e, h, run) => {
 // One run: code is its script (HEAD), a function of its helpers. The promise has a then of its own, so the worker
 // (mini_racer looks it up) hears of the outcome whatever the code made of Promise.prototype.
 const __fuse_run = (code, run, shells, budget, part) => {
-  setApart(globalThis, 0);
+  setApart(globalThis, 0, new WeakMap());
   const outcome = (async () => {
     const h = helpers(run, JSON.parse(shells));
     try { return await settle(await code(h), h, run, budget, part); } catch (e) { return fail(e, h, run); }
@@ -1198,7 +1210,8 @@ async def _main() -> None:
     loop = asyncio.get_running_loop()
     reader = asyncio.StreamReader(limit=REPLY_LIMIT)
     await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
-    waiting: dict[int, tuple[int, asyncio.Future]] = {}
+    waiting: dict[int, asyncio.Future] = {}
+    changes: dict[int, int] = {}  # unanswered change: call id -> run id
     parsed_sent: set[int] = set()
     call_started: dict[int, asyncio.Event] = {}
     runs: set[asyncio.Task] = set()
@@ -1225,10 +1238,13 @@ async def _main() -> None:
         emit_parsed(run_id)
         count += 1
         fut = loop.create_future()
-        # This run's calls the code sent before it saw their results.
-        pending = sorted(k for k, (r, _) in waiting.items() if r == run_id)
-        waiting[count] = (run_id, fut)
-        _write({"call": count, "run": run_id, "name": str(name), "args": args_json, "pending": pending,
+        waiting[count] = fut
+        name = str(name)
+        pending = []
+        if name in MUTATING:
+            pending = [k for k, r in changes.items() if r == run_id]
+            changes[count] = run_id
+        _write({"call": count, "run": run_id, "name": name, "args": args_json, "pending": pending,
                 "oversized": oversized})
         return await fut
 
@@ -1326,7 +1342,9 @@ async def _main() -> None:
             while line := await reader.readline():
                 msg = json.loads(line)
                 if "reply" in msg:
-                    _, fut = waiting.pop(int(msg["reply"]), (0, None))
+                    k = int(msg["reply"])
+                    changes.pop(k, None)
+                    fut = waiting.pop(k, None)
                     if fut is not None and not fut.done():
                         fut.set_result(str(msg["body"]))
                 elif "end" in msg:

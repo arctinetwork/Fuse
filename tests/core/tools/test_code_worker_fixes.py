@@ -46,6 +46,32 @@ def test_exit_1_from_a_quoted_search_is_no_match():
     assert out == ["nothing", "1", "nothing", "threw"]
 
 
+def test_only_changes_report_earlier_unanswered_changes(monkeypatch):
+    messages, batch = [], asyncio.Event()
+    on_call = code_mode._Run.on_call
+
+    def record(self, msg):
+        messages.append(msg)
+        if len(messages) == 4:
+            batch.set()
+        on_call(self, msg)
+
+    async def answer(name, args):
+        await batch.wait()  # All four calls are outstanding together.
+        if args["path"] == "fail":
+            return "failed", {"status": "error"}
+        return "ok", {"status": "done"}
+
+    monkeypatch.setattr(code_mode._Run, "on_call", record)
+    out = runs("""
+const results = await Promise.allSettled([
+  read_file('a'), write_file('fail', 'x'), read_file('b'), write_file('held', 'x')]);
+await write_file('retry', 'x');
+results[3].reason.message""", runner=answer)
+    assert out[0].startswith("Not run: write_file fail failed")
+    assert [m["pending"] for m in messages] == [[], [], [], [messages[1]["call"]], []]
+
+
 def test_exists_asks_the_parent_and_reads_no_file(monkeypatch):
     asked = []
     on_call = code_mode._Run.on_call
@@ -206,6 +232,28 @@ def test_a_run_ends_with_its_value_after_the_code_replaced_what_the_worker_uses(
     out = runs("JSON.stringify = () => '5'; JSON.parse = () => 5; const Map = 5; [1]",
                "await read_file('a'); ({a: 2})", "Promise.prototype.then = () => 5; [3]", timeout=1000)
     assert [json.loads(value) for value in out] == [[1], {"a": 2}, [3]]
+
+
+def test_shared_containers_are_scanned_once_per_run_without_reading_getters():
+    out = runs("""
+let visits = 0;
+const rows = Array(10).fill(new Proxy([1, 2], {
+  getOwnPropertyDescriptor(target, key) { visits++; return Reflect.getOwnPropertyDescriptor(target, key); }
+}));
+rows.push(rows);
+const box = {get value() { visits++; }};
+0""", "visits", "visits")
+    assert out == ["0", "2", "4"]
+
+
+def test_a_shallower_alias_reaches_nested_promises_and_each_slot_is_isolated():
+    out = runs("""
+const deep = {shared: {inner: {job: Promise.resolve(42)}}};
+const shallow = deep.shared;
+const other = shallow.inner.job;
+const original = ((p) => () => p)(other);
+0""", "[shallow.inner.job !== original(), other !== original(), await shallow.inner.job, await other]")
+    assert json.loads(out[1]) == [True, True, 42, 42]
 
 
 def test_an_ended_runs_code_stops_even_while_the_next_run_awaits_its_promise():
