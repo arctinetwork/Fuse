@@ -480,8 +480,8 @@ html:root body.is-settings .settings-shell .settings-bar .settings-tools .btn {
   padding: 0.35rem 0 0.25rem;
   background: var(--ink);
 }
-/* No top padding in the scroll box, so rows cannot pass above the search box. */
-html:root body.is-settings .settings-scroll:has(.set-find) { padding-top: 0; }
+/* Keep scrolling rows from showing above sticky toolbars. */
+html:root body.is-settings .settings-scroll:has(.set-find, .pl-bar) { padding-top: 0; }
 :where(html:not(.is-chat-root)) .set-search {
   position: relative;
   flex: 1 1 15rem;
