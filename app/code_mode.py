@@ -36,7 +36,9 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from . import tool_stats
-from .code_worker import ARG_CHARS, CPU_SECONDS, HELPERS, HISTORY_HELPERS, MESSAGE_LIMIT, OFFSET, RESULT_CHARS, SOURCE
+from .code_worker import (
+    ARG_CHARS, CPU_SECONDS, HELPERS, HISTORY_HELPERS, MESSAGE_LIMIT, MUTATING, OFFSET, RESULT_CHARS, SOURCE,
+)
 from .config import settings
 from .workspace_ops.instructions import unlabel_host
 
@@ -63,9 +65,8 @@ RESULT_BUDGET = 32_000_000
 # same budget, at most PART_CHARS per key. Other JSON gets one part.
 PART_CHARS = 50_000
 VALUE_CHARS = 150_000
-# Calls that change something keep their order per host, like direct calls
-# in one step: one at a time on a host, side by side across hosts.
-MUTATING = ("write_file", "search_replace", "run_terminal_command", "copy_file")
+
+
 def _memory_bytes() -> tuple[int, int]:
     """Smallest visible RAM limit and headroom. LXC can virtualize meminfo
     but not sysconf; Docker can expose the host in both."""
