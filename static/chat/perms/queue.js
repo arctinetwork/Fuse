@@ -59,6 +59,19 @@ function permGrantPath(rec) {
 }
 
 function permCardCopy(rec) {
+  if (rec.perm_kind === "history") {
+    // Replayed asks may have lost their description. The scope is the same for all three tools.
+    return {
+      action: "Search and read chat history",
+      noun: "history",
+      path: String(rec.path || "").trim(),
+      why: "",
+      command: "",
+      description: "Includes archived chats. Read-only, for this turn only.",
+      host: "",
+      once: true,
+    };
+  }
   if (rec.perm_kind === "artifact" || /_artifact$/.test(rec.tool || "")) {
     // A model changing a page anyone with its link can see (permissions.review_artifact).
     return {
@@ -123,6 +136,10 @@ function permCardCopy(rec) {
     description: String(rec.description || "").replace(/\s+/g, " ").trim(),
     host: rec.host || "",
   };
+}
+
+function pendingForUser(rec) {
+  return rec.status === "pending" && (!S.threadBypass || rec.perm_kind === "history");
 }
 
 function permLeftS(expiresAt) {
@@ -228,14 +245,14 @@ export function createQueue(ctx) {
     S.permChip.classList.toggle("is-bypass", mode === "bypass");
     S.permChip.setAttribute("aria-expanded", S.permsOpen ? "true" : "false");
     const title = mode === "bypass"
-      ? "Bypass: no permission prompts"
+      ? "Bypass: asks only for chat history"
       : (mode === "auto" ? autoChipTitle(S.autoJudge) : "Ask: permission prompts on");
     S.permChip.setAttribute("title", title);
     const label = mode === "bypass" ? "Bypass" : (mode === "auto" ? "Auto" : "Ask");
     if (permChipLabel) permChipLabel.textContent = label;
     // The spoken name starts with the visible word so voice control can say it;
     // the button opens the menu, so it carries no pressed state.
-    S.permChip.setAttribute("aria-label", `${label}, permissions: ${mode === "bypass" ? "no prompts" : mode === "auto" ? "auto-approve" : "prompts on"}`);
+    S.permChip.setAttribute("aria-label", `${label}, permissions: ${mode === "bypass" ? "asks only for chat history" : mode === "auto" ? "auto-approve" : "prompts on"}`);
     menu.paintPermsMode();
   }
 
@@ -288,12 +305,11 @@ export function createQueue(ctx) {
     function seedPendingPermCards(panel) {
     // Subagent asks live in child runs, not the thread transcript: after a
     // reload or socket resync the durable pending list is the only way to
-    // restore their cards. Stale entries self-drop via expires_at. Auto mode
-    // still asks for secrets/destructive shells, so only bypass suppresses.
-    if (!panel || !Array.isArray(panel.pending) || S.threadBypass) return;
+    // restore their cards. Stale entries self-drop via expires_at.
+    if (!panel || !Array.isArray(panel.pending)) return;
     let changed = false;
     panel.pending.forEach((perm) => {
-      if (!perm || perm.kind !== "tool_permission" || perm.status !== "pending" || !perm.id) return;
+      if (!perm || perm.kind !== "tool_permission" || !pendingForUser(perm) || !perm.id) return;
       upsertPermCard(perm, false);
       changed = true;
     });
@@ -350,9 +366,7 @@ export function createQueue(ctx) {
       const left = permLeftS(rec.expires_at || rec.expiresAt);
       if (rec.status !== "pending" || left == null || left <= 0) S.permCards.delete(id);
     }
-    const pending = S.threadBypass
-      ? []
-      : [...S.permCards.values()].filter((rec) => rec.status === "pending" && permLeftS(rec.expires_at || rec.expiresAt) > 0);
+    const pending = [...S.permCards.values()].filter(pendingForUser);
     const want = new Set(pending.map((rec) => rec.id));
     [...permQueueList.children].forEach((el) => {
       const id = el.getAttribute("data-perm-card");
@@ -453,7 +467,7 @@ export function createQueue(ctx) {
   }
 
     function stepPermCard(delta) {
-    const pending = [...S.permCards.values()].filter((rec) => rec.status === "pending");
+    const pending = [...S.permCards.values()].filter(pendingForUser);
     if (pending.length < 2) return;
     const index = Math.max(0, pending.findIndex((rec) => rec.id === permFront));
     permFront = pending[(index + delta + pending.length) % pending.length].id;
@@ -524,8 +538,7 @@ export function createQueue(ctx) {
 
     // The main agent's own turn waits on a card: the status line says so.
     function mainAgentAsking() {
-    if (S.threadBypass) return false;
-    for (const rec of S.permCards.values()) if (!permFromSubagent(rec) && permLeftS(rec.expires_at || rec.expiresAt) > 0) return true;
+    for (const rec of S.permCards.values()) if (pendingForUser(rec) && !permFromSubagent(rec) && permLeftS(rec.expires_at || rec.expiresAt) > 0) return true;
     return false;
   }
 
@@ -538,6 +551,7 @@ export function createQueue(ctx) {
     acceptPermThread,
     hydratePermissionCards,
     mainAgentAsking,
+    pendingForUser,
     permQueueList,
     postPermDecision,
     renderPermQueue,

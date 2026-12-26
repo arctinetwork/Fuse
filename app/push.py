@@ -426,7 +426,9 @@ async def notify_permission(user_id: int, thread_id, ask: dict) -> int:
     # Asks are drawn only in their own chat: any other window still needs telling.
     if chat_events.present(user_id, public):
         return 0
-    if ask.get("perm_kind") == "skill":
+    if ask.get("perm_kind") == "history":
+        what = "search and read chat history for this turn"
+    elif ask.get("perm_kind") == "skill":
         what = f"load skill {ask.get('command') or ''}"
     elif ask.get("perm_kind") == "env":
         what = f"use secret {ask.get('path') or ''}"

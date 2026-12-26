@@ -20,20 +20,21 @@ const PERMS_ICON_DIR = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hid
 
 const PERMS_ICON_FILE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2h5l3 3v9H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 2v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 
+const AUTO_LIMITS = "Dangerous commands, secrets and chat history still need your approval.";
 const PERMS_MODES = [
   { id: "ask", label: "Ask", hint: "Calls outside these folders wait for your answer." },
-  { id: "auto", label: "Auto", hint: "A reviewer model reviews each call and allows routine ones. Dangerous commands and secrets still ask." },
-  { id: "bypass", label: "Bypass", hint: "No prompts. Read-only projects still apply." },
+  { id: "auto", label: "Auto", hint: `A reviewer model allows routine calls. ${AUTO_LIMITS}` },
+  { id: "bypass", label: "Bypass", hint: "Only chat history needs your approval. Read-only projects still apply." },
 ];
 
 // Auto's description names who judges: the local model (nothing leaves the
 // network) or Jev through the user's OpenRouter key.
 function autoJudgeText(judge) {
   if (judge && judge.kind === "local") {
-    return `The local judge (${judge.model || "local model"}) reviews each call on this network and allows routine ones. Dangerous commands and secrets still ask.`;
+    return `The local judge (${judge.model || "local model"}) reviews calls on this network and allows routine ones. ${AUTO_LIMITS}`;
   }
   if (judge && judge.kind === "jev") {
-    return "Jev (TypeSafe, through OpenRouter with your key) reviews each call and allows routine ones. Dangerous commands and secrets still ask.";
+    return `Jev (TypeSafe, through OpenRouter with your key) allows routine calls. ${AUTO_LIMITS}`;
   }
   return PERMS_MODES[1].hint;
 }
@@ -418,7 +419,7 @@ export function createMenu(ctx) {
       if (data && Object.prototype.hasOwnProperty.call(data, "bypass_permissions")) S.threadBypass = Boolean(data.bypass_permissions);
       if (data && Object.prototype.hasOwnProperty.call(data, "auto_permissions")) S.threadAuto = Boolean(data.auto_permissions);
       if (S.threadBypass) {
-        S.permCards.clear();
+        for (const [id, rec] of S.permCards) if (!queue.pendingForUser(rec)) S.permCards.delete(id);
         queue.renderPermQueue();
       }
     } catch (error) {

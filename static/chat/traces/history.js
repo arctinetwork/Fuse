@@ -2,7 +2,8 @@
 export const lookupVerbs = { find_chat: "Find", search_chats: "Search", read_chat: "Read", read_result: "Result" };
 
 export function lookupSubject(trace) {
-  const target = trace.query ? JSON.stringify(trace.query) : trace.identifier;
+  const listing = trace.name === "find_chat" && !String(trace.query || "").trim();
+  const target = listing ? "chat and project list" : trace.query ? JSON.stringify(trace.query) : trace.identifier;
   const fallback = trace.name === "read_result" ? trace.preview || "kept result" : trace.name === "read_chat" ? "chat" : "chats";
   return [target || fallback, trace.summary].filter(Boolean).join(", ");
 }
@@ -11,18 +12,19 @@ export function historyHtml(trace, output, escape) {
   let data;
   try { data = JSON.parse(output); } catch (_) { /* Older rows saved only a count. */ }
   const text = (value) => `<pre class="chat-console-out is-stdout">${escape(value)}</pre>`;
+  const notes = [];
+  if (data?.limited) notes.push("Some messages could not be read.");
+  if (data?.next_cursor) notes.push("More history available on the next page.");
   if (trace.name === "find_chat" && Array.isArray(data?.chats) && Array.isArray(data.projects)) {
     const lines = data.projects.map(p => `Project · ${p?.name} (${p?.project})`);
     for (const chat of data.chats) lines.push(`${chat?.title} (${chat?.chat})${chat?.archived ? " · archived" : ""}`);
-    return text(lines.join("\n") || "No matching chats or projects.");
+    if (!lines.length) lines.push("No matching chats or projects.");
+    return text([...lines, ...notes].join("\n"));
   }
   if (!Array.isArray(data?.refs)) {
     if (/^\d+ (match(?:es)?|messages?|chats?, \d+ projects?)$/.test(output)) return text(`${output} · Details were not saved for this call.`);
     return null;
   }
-  const notes = [];
-  if (data.limited) notes.push("Some messages could not be read.");
-  if (data.next_cursor) notes.push("More history available on the next page.");
   if (!data.refs.length) return text([trace.name === "search_chats" ? "No matches on this page." : "No messages.", ...notes].join("\n"));
   const body = JSON.stringify({ ...data, query: trace.query || "" });
   return `<pre class="chat-console-out is-stdout"><fuse-history-result data-request="${escape(body)}">Loading messages…</fuse-history-result>${notes.length ? "\n" + notes.join("\n") : ""}</pre>`;

@@ -4,16 +4,35 @@
 
 Every interactive chat, including project sessions, offers three read-only tools.
 They are independent of web search, host access and opt-in saved memory.
-No transcripts, project directory or inbox are preloaded. The prompt directs
-models to look up prior work only on request. The server denies these calls
-in subagents and unattended runs. No tool can relay a message or approve
-work on another chat's behalf.
+No transcripts, project directory or inbox are preloaded. Use history only
+when the user explicitly requests it in this turn. Before the first lookup,
+the server asks the user to allow read-only access to their chats across
+projects, including archives. One decision covers all three tools, parallel
+calls and further pages for that turn. A new turn, steer or resumed run needs
+its own approval. Auto, Bypass and bulk approvals cannot grant access.
+Subagents, unattended runs and detached code cannot use these tools. No tool
+can relay a message or approve work on another chat's behalf.
 
-- `find_chat` matches titles and project names, returning public chat ids and project ids.
+- `find_chat({})` lists chats and projects. Omitting `query`, `""` and whitespace
+  all mean list. No message bodies are read. The result has `chats` (public
+  `chat` ids), `projects` (`project` ids) and `next_cursor`. Exact literal
+  project names rank first, then active chats before archived, newest first.
+  Archives are included unless `archived: false`. `limit` is 1–50 per list
+  (default 50); large results page sooner to keep the JSON intact.
+  Queries are case-insensitive and at most 200 characters:
+  - `find_chat({query: "deploy api"})` requires both literal substrings, in any
+    order, across a title and its project. Use up to eight distinct words.
+  - `find_chat({query: "deploy api", match: "any"})` matches either in one call.
+  - `find_chat({query: "^api|deploy$", match: "regex"})` tests a pattern against
+    each masked title and project name separately. Groups, alternatives, anchors,
+    classes, `*`, `+` and `?` work. Patterns containing `{` or `(?` are rejected.
+    Work is limited to 512 candidates per list per page and slow patterns fail
+    explicitly. Use `match: "all"` (the default) for literal punctuation.
 - `search_chats` scans bounded pages of the signed-in user's display transcripts,
-  newest first. Pass the same filters with `cursor: next_cursor` until it is null,
-  even on an empty page. Include archived chats with `archived: true`. Limit either
-  lookup with `project` (an id or `standalone`).
+  newest first. Include archived chats with `archived: true`. Limit either lookup
+  with `project` (an id or `standalone`). For a complete list or search, repeat
+  with the same filters and `cursor: next_cursor` until `next_cursor` is null,
+  even if one page has no hits.
 - `read_chat` returns recent messages, or use `around` with the hit's message id.
   For a clipped message pass its id, `last_n: 1` and `offset: next_offset`.
 

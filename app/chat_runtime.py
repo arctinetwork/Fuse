@@ -1608,6 +1608,7 @@ async def stream_dashboard_chat(request: Request, user, raw: dict, *, frozen_con
                 if box.steers:
                     # User steers are real chat messages (already visible in
                     # the thread); they land here at the next tool boundary.
+                    session.pop("history_decision", None)
                     for item in box.steers:
                         transcript.append(store.steer_message(item))
                     await persist_jobs()

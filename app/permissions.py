@@ -1784,6 +1784,8 @@ def _resolve(user_id: int, thread_id: int, ask_id: str, action: str) -> dict:
             raise LookupError("permission request not found")
         if row["status"] != "pending":
             return _public_payload(row)
+        if row["kind"] == "history" and (everyone or action not in ("allow", "deny")):
+            raise ValueError("Chat history requires an individual Allow or Deny for this turn.")
         expires = _parse_iso(row["expires_at"])
         if expires and expires < time.time():
             conn.execute("UPDATE chat_permission_asks SET status='timeout', resolved_at=? WHERE id=? AND status='pending'", (db.now(), ask_id))
@@ -1884,10 +1886,11 @@ def extend(user_id: int, thread_id: int, ask_id: str) -> dict:
 
 
 def resolve_thread_pending(user_id: int, thread_id: int, action: str, *, by: str = "", conn=None) -> int:
-    """Resolve every pending ask on a thread (bypass flip / cleanup)."""
+    """Bypass covers machine permissions, never the user's chat history."""
     def _run(c) -> int:
         cur = c.execute(
-            "UPDATE chat_permission_asks SET status='allowed', decision=?, resolved_at=? WHERE thread_id=? AND user_id=? AND status='pending'",
+            "UPDATE chat_permission_asks SET status='allowed', decision=?, resolved_at=? "
+            "WHERE thread_id=? AND user_id=? AND status='pending' AND kind<>'history'",
             (action, db.now(), int(thread_id), int(user_id)),
         )
         return int(cur.rowcount)
@@ -2155,7 +2158,7 @@ async def _ask_card(gate: Gate, payload: dict, auto_judge=None, *, user_only: bo
             # never stall every running agent behind one permission ask.
             bypass, auto, row = await asyncio.to_thread(_poll_ask, gate.user_id, gate.thread_id, ask_id)
             # Bypass answers a waiting card only: an answer already given stands.
-            if bypass and (row is None or row["status"] == "pending"):
+            if bypass and payload.get("perm_kind") != "history" and (row is None or row["status"] == "pending"):
                 await durable_call(_finish_ask, ask_id, "allowed")
                 gate._notify({"event": "permission", "kind": "tool_permission", "id": ask_id,
                               "status": "allowed", "decision": "allow"})
@@ -2409,6 +2412,26 @@ def _flag_payload(payload: dict) -> None:
     """Mark a card the judge rated risky: it says so, first among its reasons."""
     payload["reasons"] = [_JUDGE_FLAG, *payload.get("reasons", [])][:4]
     payload["description"] = " ".join(filter(None, [payload.get("description"), _JUDGE_FLAG + "."]))
+
+
+async def review_history(gate: Gate, tool: str, session: dict) -> ReviewResult:
+    """One human decision per live turn, shared by parallel calls and later pages."""
+    async with session.setdefault("history_lock", asyncio.Lock()):
+        if "history_decision" not in session:
+            payload = {
+                "kind": "tool_permission", "perm_kind": "history", "tool": tool,
+                "path": "Titles and messages across all your projects and chats",
+                "description": "Includes archived chats. Read-only, for this turn only.",
+                "requester": gate.requester, "requester_label": _requester_label(gate.requester),
+                "host": "", "command": "", "grant_kind": "", "grant_value": "",
+            }
+            session["history_decision"] = await _ask_and_wait(gate, payload, user_only=True)
+        action = session["history_decision"]
+    if action == "allow":
+        return ReviewResult(allowed=True)
+    if action == "cancelled":
+        return ReviewResult(allowed=False, detail="Tool interrupted.", kind="interrupted")
+    return ReviewResult(allowed=False, detail=_deny_detail("chat history", action), kind="permission_denied")
 
 
 # Chats that already approved changing a shared artifact (user, thread,
