@@ -25,6 +25,18 @@ files:
   - package.json
   - build/icon.png
   - titlebar/**
+  - voice/**
+
+extraResources:
+  - from: voice-runtime
+    to: voice-runtime
+    filter:
+      - desktop/worker.py
+      - desktop/composer.js
+      - engine/speech.py
+      - engine/requirements.txt
+      - engine/install-models.sh
+      - engine/models.sha256
 
 # .github/workflows/desktop.yml publishes each version as release vX.Y.Z.
 # File names carry no version, so /download links releases/latest/download/.

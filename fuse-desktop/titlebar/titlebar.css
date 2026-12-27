@@ -61,6 +61,18 @@ button {
   transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+#voice-call[hidden] { display: none; }
+#voice-call {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: auto; height: 25px; align-self: center; margin-right: 8px;
+  border-radius: 14px; padding: 0 11px; background: var(--fill);
+  cursor: pointer; font: 600 12px/1 system-ui, sans-serif;
+}
+#voice-call svg { width: 16px; height: 16px; stroke-width: 2; stroke-linecap: round; }
+#voice-call:disabled { opacity: .52; cursor: default; }
+#voice-call:not(:disabled):hover { background: var(--hover); }
+#voice-call[aria-pressed="true"] { color: #062331; background: #9cf1e7; }
+
 button:hover { background: var(--hover); }
 button:active { background: var(--press); }
 button.close:hover { background: var(--fault); color: #fff; }

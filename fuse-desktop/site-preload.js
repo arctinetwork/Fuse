@@ -14,6 +14,60 @@ window.addEventListener("DOMContentLoaded", () => {
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-chat-theme", "data-chat-backdrop", "data-chat-scheme"] });
 });
 
+// Add a local-only choice to both the Appearance sheet and Settings tab.
+const voicePickers = [];
+function showVoiceStyle(style) {
+  for (const picker of voicePickers) picker.value = style;
+}
+
+async function placeVoiceStyle() {
+  const templates = document.querySelectorAll('template[data-desktop-gpu]');
+  const anchors = templates.length ? templates : document.querySelectorAll('.ap-section:has([data-chat-theme-swatches])');
+  if (!anchors.length) return;
+  const sections = Array.from(anchors, anchor => {
+    const section = document.createElement('section');
+    section.className = 'ap-section';
+    section.dataset.search = 'voice popup animation microphone';
+    section.hidden = true;
+    anchor.before(section);
+    return section;
+  });
+  const pref = await ipcRenderer.invoke('voice-appearance').catch(() => null);
+  if (!pref) {
+    for (const section of sections) section.remove();
+    return;
+  }
+  for (const section of sections) {
+    const intro = document.createElement('div');
+    intro.className = 'ap-intro';
+    const heading = document.createElement('h2');
+    heading.textContent = 'Voice popup';
+    const note = document.createElement('p');
+    const description = 'Applies immediately on this computer only.';
+    note.textContent = description;
+    intro.append(heading, note);
+    const body = document.createElement('div');
+    body.className = 'ap-body';
+    const picker = document.createElement('select');
+    picker.setAttribute('aria-label', 'Voice popup');
+    picker.dataset.voiceAppearance = '';
+    for (const name of pref.styles) picker.add(new Option(name, name));
+    picker.value = pref.style;
+    voicePickers.push(picker);
+    picker.addEventListener('change', async event => {
+      if (!event.isTrusted || !pref.styles.includes(picker.value)) return;
+      const saved = await ipcRenderer.invoke('voice-appearance', picker.value).catch(() => null);
+      note.textContent = saved && !saved.error ? description : 'Could not save the voice style.';
+      if (saved) showVoiceStyle(saved.style);
+    });
+    body.append(picker);
+    section.append(intro, body);
+    section.hidden = false;
+  }
+}
+window.addEventListener('DOMContentLoaded', placeVoiceStyle);
+ipcRenderer.on('voice-appearance-changed', (_event, style) => showVoiceStyle(style));
+
 // Appearance › Use hardware acceleration (templates/_appearance_body.html), a
 // template a browser never draws. main.js saves it and offers the restart.
 async function placeGpuToggle() {

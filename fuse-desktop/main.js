@@ -10,6 +10,14 @@ const { checkSiteUrl, isFuseHealth, serverOrigin } = require("./site-url");
 const { allowPermission, EXTERNAL_PROTOCOLS } = require("./permissions");
 const { countGpuCrash, gpuForcedOff, launchRendering, parseRendering } = require("./rendering");
 
+const { createVoicePanel } = require("./voice/panel.cjs");
+
+// Opt in with the absolute path to the machine-local Python environment and models.
+const voiceEnabled = process.platform === "linux" && process.arch === "x64" &&
+  path.isAbsolute(process.env.FUSE_VOICE_DATA || "") &&
+  existsSync(path.join(process.env.FUSE_VOICE_DATA, ".venv", "bin", "python"));
+const voiceRuntime = path.join(app.isPackaged ? process.resourcesPath : __dirname, "voice-runtime");
+
 // One build serves every Fuse server. The one shown: FUSE_URL at runtime,
 // else the one picked on the connect page (<userData>/server.json), else a
 // URL stamped by scripts/dist.js or site.json (`npm start`). With none, or
@@ -102,7 +110,9 @@ function setuidSandboxHelper() {
   }
 }
 
-if (process.platform === "linux" && process.getuid() !== 0 && !setuidSandboxHelper() && !userNamespacesUsable()) {
+if (voiceEnabled) {
+  app.enableSandbox();
+} else if (process.platform === "linux" && process.getuid() !== 0 && !setuidSandboxHelper() && !userNamespacesUsable()) {
   console.warn("fuse: no root-owned setuid chrome-sandbox and unprivileged user namespaces are restricted; running without the Chromium sandbox");
   app.commandLine.appendSwitch("no-sandbox");
 }
@@ -205,6 +215,15 @@ const hardwareAccelerationItem = () => ({
 let win = null;
 let bar = null;
 let site = null;
+let voice = null;
+
+const voiceStyles = ['Facet', 'Aurora', 'Relay', 'Radar', 'Bloom', 'Glide', 'Orbit', 'Ember', 'Verse', 'Horizon'];
+const voiceStyleFile = path.join(app.getPath("userData"), 'voice-appearance.json');
+let voiceStyle = 'Facet';
+try {
+  const saved = JSON.parse(readFileSync(voiceStyleFile, 'utf8'));
+  if (voiceStyles.includes(saved.style)) voiceStyle = saved.style;
+} catch { /* Missing or invalid preferences use Facet. */ }
 
 // A view's webContents is undefined while it is torn down, and its events
 // (the bar taking focus as the page closes) still fire then.
@@ -289,6 +308,44 @@ async function syncFrameTheme() {
   try { writeFileSync(THEME_FILE(), JSON.stringify(theme)); } catch {}
 }
 
+function voiceAvailable() {
+  if (!voiceEnabled || !APP_ORIGIN || !alive(site)) return false;
+  const url = site.webContents.getURL();
+  return originOf(url) === APP_ORIGIN && /^\/chat(?:\/|$)/.test(new URL(url).pathname);
+}
+
+function closeVoice() {
+  if (!voice) return;
+  const panel = voice;
+  voice = null;
+  if (win && !win.isDestroyed()) {
+    win.contentView.removeChildView(panel);
+    layout();
+    sendFrameState();
+  }
+  if (alive(panel)) panel.webContents.close();
+}
+
+function toggleVoice() {
+  if (voice) return closeVoice();
+  if (!voiceAvailable() || !win) return;
+  voice = createVoicePanel(site.webContents, APP_ORIGIN, voiceRuntime, (panel) => {
+    if (panel !== voice) return;
+    closeVoice();
+    if (win) dialog.showErrorBox("Fuse", "The voice panel could not open. Check the local speech installation.");
+  });
+  voice.webContents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.control && input.shift && input.code === "Space") {
+      event.preventDefault();
+      if (!input.isAutoRepeat) closeVoice();
+    }
+  });
+  voice.setBorderRadius(18);
+  win.contentView.addChildView(voice);
+  layout();
+  sendFrameState();
+}
+
 function layout() {
   if (!win) return;
   // The content view's own bounds are the window's client area once the OS
@@ -297,13 +354,24 @@ function layout() {
   const { width, height } = win.contentView.getBounds();
   const top = bar && !win.isFullScreen() ? TITLEBAR_HEIGHT : 0;
   if (bar) bar.setBounds({ x: 0, y: 0, width, height: top });
-  site.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+  const bodyHeight = Math.max(0, height - top);
+  site.setBounds({ x: 0, y: top, width, height: bodyHeight });
+  if (voice) {
+    const inset = 12;
+    const glide = voiceStyle === 'Glide';
+    const panelWidth = glide ? Math.min(408, width - 2 * inset) : Math.max(272, Math.min(304, Math.round(width * 0.23)));
+    const panelHeight = Math.min(glide ? 222 : 400, Math.max(0, bodyHeight - 110));
+    voice.setBounds({ x: width - panelWidth - inset, y: top + inset, width: panelWidth, height: panelHeight });
+  }
 }
 
 function sendFrameState() {
   if (!alive(bar)) return;
   bar.webContents.send("titlebar-state", {
     maximized: win.isMaximized(),
+    voiceEnabled,
+    voiceAvailable: voiceAvailable(),
+    voiceOpen: Boolean(voice),
     focused: win.isFocused(),
     theme: frameTheme,
   });
@@ -319,7 +387,9 @@ function handleShortcuts(event, input) {
   const key = input.key.toLowerCase();
   const wc = site.webContents;
   const term = terminalFocused && event.sender === wc;
-  if (input.key === "F5" || (mod && key === "r" && !(term && input.control))) {
+  if (voiceEnabled && !term && mod && input.shift && input.code === "Space") {
+    if (!input.isAutoRepeat) toggleVoice();
+  } else if (input.key === "F5" || (mod && key === "r" && !(term && input.control))) {
     input.shift ? wc.reloadIgnoringCache() : wc.reload();
   } else if (input.control && input.key === "\\") {
     // Push-to-talk chord owned by an external listener; no view should act on it.
@@ -462,9 +532,14 @@ function createWindow() {
   wc.on("before-input-event", handleShortcuts);
   win.on("focus", restoreFocus);
   if (bar) bar.webContents.on("focus", restoreFocus);
-  wc.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
-    if (isMainFrame) setTerminalFocus(false);
+  wc.on("did-start-navigation", (_event, url, inPlace, isMainFrame) => {
+    if (!isMainFrame) return;
+    if (!inPlace || url !== wc.getURL()) closeVoice();
+    setTerminalFocus(false);
   });
+  wc.on("did-navigate-in-page", (_event, _url, main) => { if (main) sendFrameState(); });
+  wc.on("did-finish-load", sendFrameState);
+  wc.on("render-process-gone", closeVoice);
   wc.on("did-finish-load", flushToasts);
   wc.on("did-finish-load", () => {
     if (originOf(wc.getURL()) === APP_ORIGIN) loadFailures = 0;
@@ -556,6 +631,7 @@ function createWindow() {
   });
 
   win.on("closed", () => {
+    closeVoice();
     if (!wc.isDestroyed()) wc.close();
     if (bar) bar.webContents.close();
     win = bar = site = null;
@@ -593,7 +669,8 @@ async function firstServer() {
 
 ipcMain.on("titlebar", (event, action) => {
   if (!win || !bar || event.sender !== bar.webContents) return;
-  if (action === "minimize") win.minimize();
+  if (action === "voice-call") toggleVoice();
+  else if (action === "minimize") win.minimize();
   else if (action === "maximize") win.isMaximized() ? win.unmaximize() : win.maximize();
   else if (action === "close") win.close();
 });
@@ -641,6 +718,35 @@ ipcMain.on("site-connect", async (event, input) => {
     return showConnect(err.message, String(input || ""));
   }
   if (alive(site)) site.webContents.loadURL(APP_URL);
+});
+
+// The site preload and the local popup share a single, device-only preference.
+ipcMain.handle('voice-appearance', (event, style) => {
+  if (!voiceEnabled) return null;
+  const fromSite = alive(site) && event.sender === site.webContents && APP_ORIGIN &&
+    originOf(event.sender.getURL()) === APP_ORIGIN;
+  const fromPanel = alive(voice) && event.sender === voice.webContents &&
+    event.sender.getURL() === pathToFileURL(path.join(__dirname, 'voice', 'call.html')).href;
+  if ((!fromSite && !fromPanel) || event.senderFrame !== event.sender.mainFrame) return null;
+  if (style !== undefined && !voiceStyles.includes(style)) return null;
+  if (style && style !== voiceStyle) {
+    try {
+      const temp = `${voiceStyleFile}.tmp`;
+      writeFileSync(temp, JSON.stringify({style}), {mode: 0o600});
+      renameSync(temp, voiceStyleFile);
+    } catch {
+      return {style: voiceStyle, styles: voiceStyles, error: true};
+    }
+    voiceStyle = style;
+    if (alive(voice)) {
+      layout();
+      voice.webContents.send('voice-appearance-changed', style);
+    }
+    if (alive(site) && originOf(site.webContents.getURL()) === APP_ORIGIN) {
+      site.webContents.send('voice-appearance-changed', style);
+    }
+  }
+  return {style: voiceStyle, styles: voiceStyles};
 });
 
 // Appearance › Use hardware acceleration, shown only in this app (site-preload.js).

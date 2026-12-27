@@ -1,7 +1,7 @@
 const frame = window.fuseFrame;
 document.documentElement.dataset.platform = frame.platform;
 
-for (const id of ["minimize", "maximize", "close"]) {
+for (const id of ["voice-call", "minimize", "maximize", "close"]) {
   document.getElementById(id).addEventListener("click", () => frame.send(id));
 }
 document.querySelector(".bar").addEventListener("dblclick", (event) => {
@@ -45,7 +45,13 @@ function sendIcon(ink, mist) {
   frame.icon(canvas.toDataURL("image/png"));
 }
 
-frame.onState(({ maximized, focused, theme }) => {
+const voice = document.getElementById("voice-call");
+frame.onState(({ maximized, focused, theme, voiceEnabled, voiceAvailable, voiceOpen }) => {
+  voice.hidden = !voiceEnabled;
+  voice.disabled = !voiceAvailable && !voiceOpen;
+  voice.setAttribute("aria-pressed", String(Boolean(voiceOpen)));
+  voice.title = voice.disabled ? "Connect to Fuse and open a chat first" :
+    `${voiceOpen ? "Close" : "Open"} AI Voice (Ctrl+Shift+Space)`;
   if (theme) applyTheme(theme);
   document.body.classList.toggle("is-maximized", maximized);
   document.body.classList.toggle("is-blurred", !focused);

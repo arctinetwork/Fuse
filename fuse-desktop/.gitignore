@@ -1,3 +1,7 @@
 node_modules/
 dist/
 site.json
+voice-runtime/engine/.python/
+voice-runtime/engine/.venv/
+voice-runtime/engine/.tools/
+voice-runtime/engine/models/
