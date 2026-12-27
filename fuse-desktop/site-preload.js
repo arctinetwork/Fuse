@@ -14,6 +14,108 @@ window.addEventListener("DOMContentLoaded", () => {
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-chat-theme", "data-chat-backdrop", "data-chat-scheme"] });
 });
 
+// Only the isolated world opens this socket. Chromium supplies the current
+// session cookie; the CSRF token stays out of URLs and out of main-process IPC.
+let stopProvider;
+ipcRenderer.on('voice-provider-state', (_event, settings) => {
+  stopProvider?.();
+  stopProvider = settings && startProvider(settings);
+});
+window.addEventListener('pagehide', event => { if (event.isTrusted) stopProvider?.(); });
+
+function startProvider({host, model, voice, origin, generation}) {
+  const maxFrame = 1_280_060 + 1024; // 30-second base64 WAV plus the JSON envelope.
+  let retry;
+  let delay = 1000;
+  let socket;
+  let timeout;
+  let stopped = false;
+  const local = (op, id, input) => ipcRenderer.invoke('voice-provider', generation, op, id, input);
+  const chat = () => location.protocol === 'https:' && location.origin === origin && /^\/chat(?:\/|$)/.test(location.pathname);
+
+  function disconnect() {
+    clearTimeout(timeout);
+    const previous = socket;
+    socket = null;
+    if (previous) {
+      previous.close();
+      local('disconnect').catch(() => {});
+    }
+    if (!stopped && chat()) {
+      retry = setTimeout(connect, delay);
+      delay = Math.min(60_000, delay * 2);
+    }
+  }
+
+  function connect() {
+    if (stopped || !chat()) return;
+    if (!document.querySelector('dialog#desktop-voice')) return;
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+    if (!csrf || csrf.length > 512) return;
+    let ws;
+    try { ws = socket = new WebSocket(`wss://${location.host}/speech/desktop`); }
+    catch { return disconnect(); }
+    let ready = false;
+    let pending;
+    timeout = setTimeout(disconnect, 15_000);
+    const send = reply => ws.send(JSON.stringify(reply));
+    ws.onclose = ws.onerror = () => { if (socket === ws) disconnect(); };
+    ws.onopen = () => {
+      if (socket !== ws) return;
+      if (!chat()) return disconnect();
+      send({host, csrf, model, voice});
+    };
+    ws.onmessage = async ({data}) => {
+      if (socket !== ws) return;
+      if (!chat() || typeof data !== 'string' || data.length > maxFrame) return disconnect();
+      try {
+        const message = JSON.parse(data);
+        // The server pings every 25 seconds. Drop a half-open connection
+        // even when Chromium hasn't reported the underlying network loss.
+        if (ready || message.ready === true) {
+          clearTimeout(timeout);
+          timeout = setTimeout(disconnect, 75_000);
+        }
+        if (message.ping === true) return send({pong:true});
+        if (!ready) {
+          if (message.ready !== true) return disconnect();
+          ready = true;
+          const warmed = await local('warm');
+          if (socket !== ws) return;
+          if (!warmed) return disconnect();
+          delay = 1000;
+          return;
+        }
+        const {op, id, wav, text} = message;
+        if (typeof id !== 'string' || !/^[0-9a-f]{32}$/i.test(id)) return disconnect();
+        if (op === 'cancel') {
+          if (pending === id) pending = null;
+          await local('cancel', id);
+          return;
+        }
+        if (!['listen', 'speak', 'next'].includes(op) ||
+            (op === 'listen' && typeof wav !== 'string') ||
+            (op === 'speak' && (typeof text !== 'string' || text.length > 1200))) return send({id, error:true});
+        if (pending && op === 'next') return;
+        if (pending) return disconnect();
+        pending = id;
+        const result = await local(op, id, op === 'listen' ? wav : op === 'speak' ? text : undefined);
+        if (socket !== ws || pending !== id) return;
+        pending = null;
+        if (result && chat()) send(result);
+      } catch {
+        if (socket === ws) disconnect();
+      }
+    };
+  }
+  connect();
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    disconnect();
+  };
+}
+
 // Add a local-only choice to both the Appearance sheet and Settings tab.
 const voicePickers = [];
 function showVoiceStyle(style) {

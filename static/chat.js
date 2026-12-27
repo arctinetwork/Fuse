@@ -522,6 +522,9 @@ const mic = S.config?.speech ? await import('./chat/dictation.js') : null;
   });
 
   const dictation = mic?.createDictation({ picker });
+  if (S.config.desktop_voice) {
+    import('./chat/desktop-voice.js').then(({ installDesktopVoice }) => installDesktopVoice({ turns, traces, dictation }));
+  }
   // Read aloud, for every view: Desktop's reply action calls it, Console and
   // Tail draw a [data-speak] button in the reply's foot.
   if (S.config.tts) {

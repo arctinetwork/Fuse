@@ -65,6 +65,7 @@ async def chat_page(request: Request):
                 "auto": jev.user_can_auto(user["id"]),
                 "auto_judge": jev.active_judge(user["id"]),
                 "speech": speech.available(),
+                "desktop_voice": settings.desktop_voice_enabled,
                 "tts": tts.available(),
                 "web": web,
                 # Until web search is set up, its card asks a while after the

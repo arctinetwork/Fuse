@@ -23,6 +23,7 @@ from . import sources as sources_routes
 from . import schedules as schedules_routes
 from . import settings as settings_routes
 from . import speech as speech_routes
+from . import desktop_voice
 from . import terminal as terminal_routes
 from . import zai_start as zai_start_routes
 
@@ -42,6 +43,7 @@ router.include_router(backdrops_routes.router)
 router.include_router(sources_routes.router)
 router.include_router(settings_routes.router)
 router.include_router(speech_routes.router)
+router.include_router(desktop_voice.router)
 router.include_router(terminal_routes.router)
 router.include_router(zai_start_routes.router)
 

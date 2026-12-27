@@ -1,0 +1,21 @@
+<dialog id="desktop-voice" aria-labelledby="voice-title">
+  <header>
+    <strong id="voice-title">Fuse Voice</strong>
+    <button type="button" data-end>End call</button>
+  </header>
+  <label class="dv-route">Voice machine
+    <select data-machine aria-label="Voice machine"></select>
+  </label>
+  <div data-model></div>
+  <div class="dv-stage">
+    <div data-wave aria-hidden="true"></div>
+    <h2 data-phase role="status"></h2>
+    <p data-detail></p>
+    <textarea hidden data-review aria-label="Review before sending" rows="4" maxlength="4000" autocapitalize="sentences"></textarea>
+  </div>
+  <label class="dv-auto"><input type="checkbox" data-auto> Hands-free · send clear speech after 2 seconds</label>
+  <footer>
+    <button type="button" data-secondary hidden></button>
+    <button type="button" data-primary></button>
+  </footer>
+</dialog>

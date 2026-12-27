@@ -13,7 +13,7 @@ function createManager(options, refresh) {
   const file = path.join(__dirname, 'manager.html');
   const href = pathToFileURL(file).href;
   function changed(state) {
-    if (previous !== manager.enabled) {
+    if (previous !== manager.enabled || (!dialog && !manager.running)) {
       previous = manager.enabled;
       refresh();
     }
@@ -51,11 +51,15 @@ function createManager(options, refresh) {
       if (!local(event) || !win.isVisible()) throw Error('Invalid manager window.');
       return manager.command(action, value);
     });
-    win.once('closed', () => { if (dialog === win) dialog = null; });
+    win.once('closed', () => {
+      if (dialog !== win) return;
+      dialog = null;
+      refresh();
+    });
     win.once('ready-to-show', () => win.show());
     win.loadFile(file).catch(() => { if (!win.isDestroyed()) win.destroy(); });
   }
-  return {manager, open, refresh: () => changed(manager.state())};
+  return {manager, open, isOpen: () => Boolean(dialog), refresh: () => changed(manager.state())};
 }
 
 module.exports = {createManager};

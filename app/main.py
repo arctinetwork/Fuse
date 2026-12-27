@@ -24,6 +24,7 @@ from . import accounts, changelog, db, chat_store, chat_runs, chat_events, chat_
 from .api import http_errors, router as api_router
 from .web import router as web_router
 from .web.terminal import ws_router as terminal_ws_router
+from .web.desktop_voice import ws_router as desktop_voice_ws_router
 from .agent_http import router as agent_http_router
 from .sources import bootstrap, refresh_due_catalogs, start_pools, warm_catalogs
 from .sources.chatgpt import refresh_due as chatgpt_refresh_due
@@ -759,6 +760,7 @@ app.include_router(web_router)
 app.include_router(chat_events.router)
 app.include_router(host_events.router)
 app.include_router(terminal_ws_router)
+app.include_router(desktop_voice_ws_router)
 app.include_router(agent_http_router)
 
 app.add_exception_handler(StarletteHTTPException, http_errors)

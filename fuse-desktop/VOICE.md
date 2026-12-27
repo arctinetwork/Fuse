@@ -1,10 +1,10 @@
 # Opt-in desktop voice calls (Linux x86-64 preview)
 
-Talk to the current conversation with local speech recognition and spoken summaries. The app doesn't switch models or act as a voice provider for the account. Mobile and web voice stay unchanged. The feature is off by default. No model weights, Python environment or new npm runtime dependencies are included in the app.
+Talk to the current conversation with local speech recognition and spoken summaries. By default, calls stay on this device. For opt-in sharing with your phone, see [desktop-backed web calls](../docs/desktop-voice.md). The feature is off by default. No model weights, Python environment or new npm runtime dependencies are included in the app.
 
 ## Voice model manager
 
-Open **Appearance → Voice models → Manage voice models** from the settings page or the chat Appearance sheet. This is the only management UI. The Voice panel's dropdown changes visuals only. Close the voice panel before changing models. The native manager is local to this desktop: nothing changes the selected chat LLM, the web client, mobile voice or account-wide settings.
+Open **Appearance → Voice models → Manage voice models** from the settings page or the chat Appearance sheet. This is the only management UI. The Voice panel's dropdown changes visuals only. Close the voice panel before changing models. The manager changes only this desktop’s speech models, not the chat LLM or account-wide settings. If you explicitly enable web calls, that desktop also uses its selected models for those calls.
 
 Choose **Set up** for Tiny (fastest), Base (balanced), or Small (recommended for accuracy). Initial setup provisions a private Python 3.12 runtime, dependencies, the chosen English Faster-Whisper model and the shared Kokoro voice pack. Network access is required for setup only. Model files are verified with pinned SHA-256 checksums. Watch progress, cancel a transfer, switch installed recognition models, pick a reply voice, or disable voice without removing downloads. Removing the active recognition model or shared Kokoro turns local voice off. The storage total counts managed model files, excluding the runtime.
 
@@ -30,7 +30,7 @@ Use the Appearance manager above to opt in. The legacy install script is provide
 
 ## Scope and tradeoffs
 
-The sandboxed local panel has narrow voice-only IPC; the remote website does not receive that bridge. The main process uses private pipes to a local Python worker. Raw audio stays local; normal transcripts and instructions for the spoken paragraph are submitted to the selected model and become part of chat history. No new server endpoint, database migration, account setting or hosted audio service is required.
+The sandboxed local panel has narrow voice-only IPC; the remote website does not receive that bridge. The main process uses private pipes to a local Python worker. In desktop-only mode, raw audio stays local; normal transcripts and instructions for the spoken paragraph are submitted to the selected model and become part of chat history. Desktop-only calls require no server changes. Optional web calls relay recordings and spoken responses through the Fuse server over HTTPS/WSS.
 
 The prototype uses the visible chat composer and per-turn summary markers rather than a new server protocol. It stops or waits on ambiguous controls, a changed conversation, drafts or missing markers. The optional `skill/fuse-call/SKILL.md` only describes the response format. Before general release, review the UI adapter, the interrupt policy, platform installers, dependency and model licensing, and replacing visible tags with a dedicated response field.
 

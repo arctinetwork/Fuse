@@ -13,10 +13,12 @@ const { countGpuCrash, gpuForcedOff, launchRendering, parseRendering } = require
 const { createVoicePanel } = require("./voice/panel.cjs");
 
 const { createManager } = require("./voice/manager-window.cjs");
+const { attachProvider } = require("./voice/provider.cjs");
 const voicePlatform = process.platform === "linux" && process.arch === "x64";
 const existingVoiceData = path.isAbsolute(process.env.FUSE_VOICE_DATA || "");
 const voiceData = existingVoiceData ? process.env.FUSE_VOICE_DATA : path.join(app.getPath('userData'), 'voice-models');
 let voiceModels = null;
+let voiceProvider = null;
 const voiceEnabled = () => Boolean(voiceModels?.manager.enabled);
 const voiceRuntime = path.join(app.isPackaged ? process.resourcesPath : __dirname, "voice-runtime");
 
@@ -327,11 +329,13 @@ function closeVoice() {
   }
   if (alive(panel)) panel.webContents.close();
   voiceModels?.refresh();
+  voiceProvider?.refresh();
 }
 
 function toggleVoice() {
   if (voice) return closeVoice();
   if (!voiceAvailable() || !win) return;
+  voiceProvider?.suspend();
   voice = createVoicePanel(site.webContents, APP_ORIGIN, voiceRuntime, voiceModels.manager.options(), (panel) => {
     if (panel !== voice) return;
     closeVoice();
@@ -533,6 +537,12 @@ function createWindow() {
   layout();
 
   const wc = site.webContents;
+  if (voiceModels) {
+    voiceProvider = attachProvider(wc, {
+      origin: () => APP_ORIGIN, manager: voiceModels.manager, root: voiceRuntime,
+      busy: () => Boolean(voice) || voiceModels.isOpen(),
+    });
+  }
   wc.on("before-input-event", handleShortcuts);
   win.on("focus", restoreFocus);
   if (bar) bar.webContents.on("focus", restoreFocus);
@@ -729,6 +739,7 @@ ipcMain.on('open-voice-models', event => {
   if (!voiceModels || !win || !alive(site) || event.sender !== site.webContents ||
       event.senderFrame !== site.webContents.mainFrame || !APP_ORIGIN ||
       originOf(event.sender.getURL()) !== APP_ORIGIN) return;
+  voiceProvider?.suspend();
   voiceModels.open(win);
 });
 
@@ -988,7 +999,10 @@ if (!gotLock) {
       voiceModels = createManager({
         root: voiceRuntime, data: voiceData, profile: app.getPath('userData'),
         existing: existingVoiceData, busy: () => alive(voice),
-      }, sendFrameState);
+      }, () => {
+        sendFrameState();
+        voiceProvider?.refresh();
+      });
       app.on('before-quit', () => voiceModels.manager.cancel());
       await voiceModels.manager.init();
     }

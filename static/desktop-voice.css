@@ -1,0 +1,44 @@
+[data-view="tail"] [data-desktop-voice] { margin-right:.125rem }
+.dv-controls { grid-area:2 / 11; display:flex; align-items:center; align-self:end; order:1 }
+@media (max-width:800px) { .dv-controls { grid-row:3 } }
+[data-desktop-voice] {
+  display:inline-grid; place-items:center; color:inherit; background:transparent;
+  border:0; padding:0; width:36px; height:44px; flex:none; cursor:pointer; border-radius:14px;
+}
+[data-desktop-voice]:hover { background:color-mix(in srgb,currentColor 10%,transparent) }
+#desktop-voice {
+  color-scheme:dark; color:#f6f7ff; background:#15182e; padding:22px; border:1px solid #393d59;
+  width:min(430px, 100vw - 18px); max-width:100%; max-height:calc(100dvh - 18px);
+  margin:auto; border-radius:26px; box-sizing:border-box; overscroll-behavior:contain;
+  font:16px/1.4 system-ui,sans-serif; box-shadow:0 20px 70px #05071e70;
+}
+#desktop-voice::backdrop { background:#070a1b99; backdrop-filter:blur(8px) }
+#desktop-voice [hidden] { display:none }
+#desktop-voice :is(header,footer,.dv-auto,.dv-route) { display:flex; gap:10px; align-items:center; justify-content:space-between }
+#desktop-voice header { margin-bottom:22px; font-size:18px }
+#desktop-voice :is(button,select,textarea) {
+  font:inherit; color:inherit; background:#292e49; border:0; border-radius:14px;
+  min-height:46px; padding:10px 14px; cursor:pointer; box-sizing:border-box;
+}
+#desktop-voice button { font-weight:600 }
+#desktop-voice [data-end] { color:#ffb6be; background:#412637; font-size:14px }
+#desktop-voice :is(.dv-route,[data-model],.dv-auto,p) { font-size:14px; color:#c1c8e2 }
+#desktop-voice select { max-width:66%; font-size:16px; color:#fff; text-overflow:ellipsis }
+#desktop-voice [data-model] { text-align:right; margin-top:8px; min-height:20px; overflow-wrap:anywhere }
+#desktop-voice .dv-stage { text-align:center; padding:clamp(12px,5dvh,52px) 0 }
+#desktop-voice [data-wave] { display:flex; align-items:center; justify-content:center; gap:3px; height:clamp(52px,16dvh,138px) }
+#desktop-voice [data-wave] i { width:5px; border-radius:4px; background:var(--tone); height:var(--bar); transition:height 85ms linear }
+#desktop-voice h2 { font:600 28px/1.2 system-ui,sans-serif; letter-spacing:-.03em; margin:20px 0 8px; color:inherit }
+#desktop-voice p { margin:auto; max-width:34ch; min-height:3em; max-height:22dvh; overflow:auto; overflow-wrap:anywhere; white-space:pre-line }
+#desktop-voice textarea { margin-top:12px; width:100%; resize:vertical; cursor:text }
+#desktop-voice .dv-auto { justify-content:flex-start; min-height:44px; cursor:pointer }
+#desktop-voice input { accent-color:#84e6d6; flex:none; width:19px; height:19px }
+#desktop-voice footer { margin-top:14px }
+#desktop-voice footer button { flex:1; min-height:54px }
+#desktop-voice [data-primary] { background:#98e7dc; color:#102735 }
+#desktop-voice :focus-visible, [data-desktop-voice]:focus-visible { outline:3px solid #849eff; outline-offset:2px }
+@media (max-width:480px) {
+  #desktop-voice { padding:18px; padding-bottom:max(18px,env(safe-area-inset-bottom)) }
+  [data-desktop-voice] { width:44px }
+}
+@media (prefers-reduced-motion:reduce) { #desktop-voice [data-wave] i { transition:none } }

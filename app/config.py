@@ -54,9 +54,9 @@ class Settings(BaseSettings):
     # --- Feature flags ---
     allow_register: bool = False
     allow_private_hosts: bool = False
-    # Dictation in the chat composer (app/speech.py). Off by default: an
-    # instance without a speech-to-text server shows no mic and allows none.
+    # Hosted dictation and account-scoped desktop speech are independent.
     speech_enabled: bool = False
+    desktop_voice_enabled: bool = False
     # Site switch for artifacts (app/artifacts.py). Off removes the artifact
     # tools from every chat; existing pages and links stay served.
     artifacts_enabled: bool = True

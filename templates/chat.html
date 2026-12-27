@@ -5,6 +5,7 @@
     stylesheets and the module graph load. #}
 {% block head_early %}<script src="{{ asset('chat-boot.js') }}"></script>{% endblock %}
 {% block head_extra %}
+{% if chat_config.desktop_voice %}<link rel="stylesheet" href="{{ asset('desktop-voice.css') }}">{% endif %}
 {%- set chat_view = chat_view_for(request) %}
 <script src="{{ asset('chat-appearance.js') }}"></script>
 <link rel="stylesheet" href="{{ asset('themes/' ~ chat_view ~ '/theme.css') }}">
@@ -35,6 +36,7 @@
 {% include "themes/" ~ chat_view ~ "/_chat.html" %}
 </div>
 {% include "themes/" ~ chat_view ~ "/_dial.html" %}
+{% if chat_config.desktop_voice %}{% include "_desktop_voice.html" %}{% endif %}
 <script type="application/json" id="chat-config">{{ chat_config | tojson }}</script>
 <script type="application/json" id="skills-config">{{ skills_bundle | tojson }}</script>
 {% endblock %}
