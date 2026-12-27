@@ -4,7 +4,7 @@ const {LocalSpeech} = require('./local-speech.cjs');
 const {VoiceSession} = require('./session.cjs');
 
 // The renderer can request a turn, not choose a destination or supply a prompt.
-function commands(root, chat) {
+function commands(root, chat, options) {
   let call = null;
   const end = () => {
     call?.close();
@@ -16,7 +16,7 @@ function commands(root, chat) {
       info: () => ({demo: !chat}),
       start: async () => {
         end();
-        call = new VoiceSession(new LocalSpeech(root), chat);
+        call = new VoiceSession(new LocalSpeech(root, options), chat);
         return call.start();
       },
       ready: () => call.ready(),

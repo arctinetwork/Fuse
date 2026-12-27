@@ -12,10 +12,12 @@ const { countGpuCrash, gpuForcedOff, launchRendering, parseRendering } = require
 
 const { createVoicePanel } = require("./voice/panel.cjs");
 
-// Opt in with the absolute path to the machine-local Python environment and models.
-const voiceEnabled = process.platform === "linux" && process.arch === "x64" &&
-  path.isAbsolute(process.env.FUSE_VOICE_DATA || "") &&
-  existsSync(path.join(process.env.FUSE_VOICE_DATA, ".venv", "bin", "python"));
+const { createManager } = require("./voice/manager-window.cjs");
+const voicePlatform = process.platform === "linux" && process.arch === "x64";
+const existingVoiceData = path.isAbsolute(process.env.FUSE_VOICE_DATA || "");
+const voiceData = existingVoiceData ? process.env.FUSE_VOICE_DATA : path.join(app.getPath('userData'), 'voice-models');
+let voiceModels = null;
+const voiceEnabled = () => Boolean(voiceModels?.manager.enabled);
 const voiceRuntime = path.join(app.isPackaged ? process.resourcesPath : __dirname, "voice-runtime");
 
 // One build serves every Fuse server. The one shown: FUSE_URL at runtime,
@@ -100,17 +102,17 @@ function userNamespacesUsable() {
 
 // Chromium refuses a setuid helper that root does not own, so only that
 // one counts.
-function setuidSandboxHelper() {
-  if (process.env.APPIMAGE) return false;
+function setuidSandboxHelper(file = path.join(path.dirname(process.execPath), "chrome-sandbox")) {
+  if (process.env.APPIMAGE || !path.isAbsolute(file)) return false;
   try {
-    const helper = statSync(path.join(path.dirname(process.execPath), "chrome-sandbox"));
+    const helper = statSync(file);
     return helper.uid === 0 && Boolean(helper.mode & 0o4000);
   } catch {
     return false;
   }
 }
 
-if (voiceEnabled) {
+if (voicePlatform && (existingVoiceData || setuidSandboxHelper(process.env.CHROME_DEVEL_SANDBOX || ""))) {
   app.enableSandbox();
 } else if (process.platform === "linux" && process.getuid() !== 0 && !setuidSandboxHelper() && !userNamespacesUsable()) {
   console.warn("fuse: no root-owned setuid chrome-sandbox and unprivileged user namespaces are restricted; running without the Chromium sandbox");
@@ -309,7 +311,7 @@ async function syncFrameTheme() {
 }
 
 function voiceAvailable() {
-  if (!voiceEnabled || !APP_ORIGIN || !alive(site)) return false;
+  if (!voiceEnabled() || !APP_ORIGIN || !alive(site)) return false;
   const url = site.webContents.getURL();
   return originOf(url) === APP_ORIGIN && /^\/chat(?:\/|$)/.test(new URL(url).pathname);
 }
@@ -324,12 +326,13 @@ function closeVoice() {
     sendFrameState();
   }
   if (alive(panel)) panel.webContents.close();
+  voiceModels?.refresh();
 }
 
 function toggleVoice() {
   if (voice) return closeVoice();
   if (!voiceAvailable() || !win) return;
-  voice = createVoicePanel(site.webContents, APP_ORIGIN, voiceRuntime, (panel) => {
+  voice = createVoicePanel(site.webContents, APP_ORIGIN, voiceRuntime, voiceModels.manager.options(), (panel) => {
     if (panel !== voice) return;
     closeVoice();
     if (win) dialog.showErrorBox("Fuse", "The voice panel could not open. Check the local speech installation.");
@@ -340,6 +343,7 @@ function toggleVoice() {
       if (!input.isAutoRepeat) closeVoice();
     }
   });
+  voiceModels.refresh();
   voice.setBorderRadius(18);
   win.contentView.addChildView(voice);
   layout();
@@ -369,7 +373,7 @@ function sendFrameState() {
   if (!alive(bar)) return;
   bar.webContents.send("titlebar-state", {
     maximized: win.isMaximized(),
-    voiceEnabled,
+    voiceEnabled: voiceEnabled(),
     voiceAvailable: voiceAvailable(),
     voiceOpen: Boolean(voice),
     focused: win.isFocused(),
@@ -387,7 +391,7 @@ function handleShortcuts(event, input) {
   const key = input.key.toLowerCase();
   const wc = site.webContents;
   const term = terminalFocused && event.sender === wc;
-  if (voiceEnabled && !term && mod && input.shift && input.code === "Space") {
+  if (voiceEnabled() && !term && mod && input.shift && input.code === "Space") {
     if (!input.isAutoRepeat) toggleVoice();
   } else if (input.key === "F5" || (mod && key === "r" && !(term && input.control))) {
     input.shift ? wc.reloadIgnoringCache() : wc.reload();
@@ -720,9 +724,17 @@ ipcMain.on("site-connect", async (event, input) => {
   if (alive(site)) site.webContents.loadURL(APP_URL);
 });
 
+// The Appearance preload may request the window, never model mutations.
+ipcMain.on('open-voice-models', event => {
+  if (!voiceModels || !win || !alive(site) || event.sender !== site.webContents ||
+      event.senderFrame !== site.webContents.mainFrame || !APP_ORIGIN ||
+      originOf(event.sender.getURL()) !== APP_ORIGIN) return;
+  voiceModels.open(win);
+});
+
 // The site preload and the local popup share a single, device-only preference.
 ipcMain.handle('voice-appearance', (event, style) => {
-  if (!voiceEnabled) return null;
+  if (!voiceModels) return null;
   const fromSite = alive(site) && event.sender === site.webContents && APP_ORIGIN &&
     originOf(event.sender.getURL()) === APP_ORIGIN;
   const fromPanel = alive(voice) && event.sender === voice.webContents &&
@@ -971,7 +983,15 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    if (voicePlatform && !app.commandLine.hasSwitch('no-sandbox')) {
+      voiceModels = createManager({
+        root: voiceRuntime, data: voiceData, profile: app.getPath('userData'),
+        existing: existingVoiceData, busy: () => alive(voice),
+      }, sendFrameState);
+      app.on('before-quit', () => voiceModels.manager.cancel());
+      await voiceModels.manager.init();
+    }
     // Lets the site drop its own sidebar brand in favour of this title bar.
     if (CUSTOM_FRAME) app.userAgentFallback = `${app.userAgentFallback} FuseDesktop/${app.getVersion()}`;
     loadFrameTheme();

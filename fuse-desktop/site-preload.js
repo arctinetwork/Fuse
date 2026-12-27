@@ -63,6 +63,36 @@ async function placeVoiceStyle() {
     body.append(picker);
     section.append(intro, body);
     section.hidden = false;
+
+    const models = document.createElement('section');
+    models.className = 'ap-section';
+    models.dataset.search = 'voice models speech recognition whisper kokoro download storage';
+    const info = document.createElement('div');
+    info.className = 'ap-intro';
+    const title = document.createElement('h2');
+    title.textContent = 'Voice models';
+    const hint = document.createElement('p');
+    hint.textContent = 'Set up speech recognition and spoken replies on this computer.';
+    info.append(title, hint);
+    const controls = document.createElement('div');
+    controls.className = 'ap-body';
+    const group = document.createElement('div');
+    group.className = 'ap-filters';
+    const manage = document.createElement('button');
+    manage.type = 'button';
+    manage.dataset.voiceModels = '';
+    manage.textContent = 'Manage voice models';
+    manage.setAttribute('aria-haspopup', 'dialog');
+    manage.addEventListener('click', event => {
+      if (event.isTrusted && manage.isConnected && models.contains(manage) && section.parentNode === models.parentNode &&
+          manage.checkVisibility({visibilityProperty:true, opacityProperty:true})) {
+        ipcRenderer.send('open-voice-models');
+      }
+    });
+    group.append(manage);
+    controls.append(group);
+    models.append(info, controls);
+    section.after(models);
   }
 }
 window.addEventListener('DOMContentLoaded', placeVoiceStyle);

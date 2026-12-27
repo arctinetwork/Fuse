@@ -6,9 +6,9 @@ const { pathToFileURL } = require("node:url");
 const { commands } = require("./commands.cjs");
 const { visibleChat } = require("./chat-adapter.cjs");
 
-function createVoicePanel(contents, origin, root, onFailure) {
+function createVoicePanel(contents, origin, root, options, onFailure) {
   const chat = visibleChat(contents, origin, root);
-  const { methods, canRecord } = commands(root, chat);
+  const { methods, canRecord } = commands(root, chat, options);
   const page = path.join(__dirname, "call.html");
   const url = pathToFileURL(page).href;
   const resources = new Set(["call.html", "call.css", "styles.css", "artwork.js", "surface.js", "followup.js", "controller.js"].map(

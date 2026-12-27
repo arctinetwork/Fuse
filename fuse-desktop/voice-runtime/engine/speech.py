@@ -35,7 +35,11 @@ class Speech:
         session = ort.InferenceSession(str(MODELS / 'kokoro-v1.0.int8.onnx'),
                                        options, providers=['CPUExecutionProvider'])
         self.tts = Kokoro.from_session(session, str(MODELS / 'voices-v1.0.bin'))
-        self.stt = WhisperModel(str(MODELS / 'small.en'), device='cpu',
+        model = os.environ.get('FUSE_WHISPER', 'small.en')
+        self.voice = os.environ.get('FUSE_SPEAKER', 'af_heart')
+        if model not in ('tiny.en', 'base.en', 'small.en') or self.voice not in self.tts.get_voices():
+            raise ValueError('Unknown local voice model or speaker')
+        self.stt = WhisperModel(str(MODELS / model), device='cpu',
                                 compute_type='int8', cpu_threads=4, local_files_only=True)
 
     @staticmethod
@@ -56,7 +60,7 @@ class Speech:
 
     async def stream(self, data):
         text = self._text(data)
-        chunks = self.tts.create_stream(text, voice='af_heart', lang='en-us',
+        chunks = self.tts.create_stream(text, voice=self.voice, lang='en-us',
                                         max_phoneme_length=80)
         try:
             async with aclosing(chunks):
@@ -70,7 +74,7 @@ class Speech:
     def speak(self, data):
         text = self._text(data)
         try:
-            samples, rate = self.tts.create(text, voice='af_heart', lang='en-us')
+            samples, rate = self.tts.create(text, voice=self.voice, lang='en-us')
         except ValueError:
             raise BadInput('Unable to pronounce text') from None
         buffer = io.BytesIO()

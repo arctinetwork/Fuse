@@ -31,23 +31,26 @@ function encodeWav(input) {
 
 class LocalSpeech {
   #root;
+  #options;
   #worker = null;
   #active = null;
   #tail = Promise.resolve();
   #closed = false;
 
-  constructor(root) {
+  constructor(root, options = {}) {
     if (!isAbsolute(root)) throw new TypeError('Expected an absolute FuseVoice path.');
     this.#root = root;
+    this.#options = options;
   }
 
   #start() {
-    const data = process.env.FUSE_VOICE_DATA || join(this.#root, 'engine');
+    const data = this.#options.data || process.env.FUSE_VOICE_DATA || join(this.#root, 'engine');
     const python = join(data, '.venv', 'bin', 'python');
     const child = spawn(python, ['-I', '-B', join(this.#root, 'desktop', 'worker.py')], {
       cwd: this.#root,
       stdio: ['pipe', 'pipe', 'ignore'],
-      env: { PATH: process.env.PATH, LANG: 'C.UTF-8', FUSE_VOICE_DATA: data },
+      env: { PATH: process.env.PATH, LANG: 'C.UTF-8', FUSE_VOICE_DATA: data,
+        FUSE_WHISPER: this.#options.model || 'small.en', FUSE_SPEAKER: this.#options.voice || 'af_heart' },
     });
     const worker = this.#worker = { child, pending: null };
     const lines = createInterface({ input: child.stdout });

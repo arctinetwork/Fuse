@@ -31,3 +31,7 @@ python3 test/test_followup_composer.py -v
 Use `FUSE_TEST_WAV="$scratch/first.wav"` and `FUSE_FOLLOWUP_WAV="$scratch/add.wav"` with the isolated Electron test. It checks one extra submission, one matching Send now action, zero direct Stop clicks, reply playback and rearming. Repeat with `FUSE_TEST_CANCEL=1` to check cancellation. Do not combine this scenario with `FUSE_TEST_TRANSIENT=1`.
 
 The default test opens the real titlebar and call panel. The chat is a local HTTPS fixture; no server, account or real microphone is needed. Playback runs muted. A confident transcript sends automatically; if the panel requests review, the test presses Send. It verifies the tagged reply's spoken caption, resumed listening, hangup, panel close, a single submission matching the transcript, and an unchanged model. The watchdog fails after 120 seconds. Keep the temporary directory only as long as needed for inspection.
+
+## Voice models
+
+Run the Node asset and manager tests with Node 22+ and --test. Use the same isolated Xvfb environment as the Electron tests to run test/manager.cjs. Without FUSE_VOICE_DATA, this verifies the first-run controls; with a provisioned test directory, it verifies selection, enable/disable, both Appearance entry points and the in-call lockout. To verify persistence use FUSE_TEST_RESTART=1 on the same isolated profile. Optional FUSE_TEST_DOWNLOAD=1 (no FUSE_VOICE_DATA and a new scratch directory) downloads a real runtime, Tiny and Kokoro and removes the test copy of Tiny after confirmation.

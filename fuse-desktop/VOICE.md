@@ -2,18 +2,25 @@
 
 Talk to the current conversation with local speech recognition and spoken summaries. The app doesn't switch models or act as a voice provider for the account. Mobile and web voice stay unchanged. The feature is off by default. No model weights, Python environment or new npm runtime dependencies are included in the app.
 
+## Voice model manager
+
+Open **Appearance → Voice models → Manage voice models** from the settings page or the chat Appearance sheet. This is the only management UI. The Voice panel's dropdown changes visuals only. Close the voice panel before changing models. The native manager is local to this desktop: nothing changes the selected chat LLM, the web client, mobile voice or account-wide settings.
+
+Choose **Set up** for Tiny (fastest), Base (balanced), or Small (recommended for accuracy). Initial setup provisions a private Python 3.12 runtime, dependencies, the chosen English Faster-Whisper model and the shared Kokoro voice pack. Network access is required for setup only. Model files are verified with pinned SHA-256 checksums. Watch progress, cancel a transfer, switch installed recognition models, pick a reply voice, or disable voice without removing downloads. Removing the active recognition model or shared Kokoro turns local voice off. The storage total counts managed model files, excluding the runtime.
+
+The manager uses the desktop profile's voice-models folder by default. Existing installations with an absolute FUSE_VOICE_DATA directory can reuse it. Keep that directory trusted and private. The live voice panel receives a fixed model selection at launch, never installation permissions.
+
 ## Try it from source
 
-Use a sandbox-capable Linux x86-64 desktop with Node 22+, npm, Python 3 with pip, Bash, curl and sha256sum. From `fuse-desktop/`:
+Use Node 22+ and npm in a sandbox-capable Linux x86-64 desktop environment. The packaged setup flow requires curl and tar. No system Python installation is needed.
 
 ```sh
+cd fuse-desktop
 npm ci
-export FUSE_VOICE_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/fuse-voice"
-bash voice-runtime/engine/install-models.sh
 npm start
 ```
 
-Use a dedicated, trusted directory owned by your user. The installer downloads a managed Python runtime, pinned Python packages and about 579 MiB of models. It verifies model files against `voice-runtime/engine/models.sha256`. Keep the virtual environment on the machine that created it. The opt-in path must be absolute and contain `.venv/bin/python`. Quit Fuse and unset `FUSE_VOICE_DATA` before starting normally to turn off the preview. Voice mode requires Chromium sandbox support. Do not disable it.
+Use the Appearance manager above to opt in. The legacy install script is provided for developers and offline test fixtures, not required for desktop setup.
 
 1. In an existing chat with an empty draft, click **Voice** or press **Ctrl+Shift+Space**, then **Start AI Voice**. The microphone opens only after you start. Pick the model in Fuse as usual.
 2. Pause after speaking. Confident English transcripts are sent after a two-second cancel window. Uncertain transcripts require review. Do not use voice as approval; confirm sensitive changes by typing.

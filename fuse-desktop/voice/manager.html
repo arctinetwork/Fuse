@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Voice models</title>
+  <link rel="stylesheet" href="manager.css">
+  <script src="manager.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 14v4m4-8v12m5-16v20m5-15v10m5-18v26m5-21v16m4-11v6"/></svg>
+      Voice models
+    </h1>
+    <label>On this desktop <input id="enable" type="checkbox" role="switch" aria-label="Enable voice on this desktop" disabled></label>
+  </header>
+  <p>English speech stays on this desktop. Transcripts go to chat.</p>
+  <div id="notice">
+    <p id="status" role="status">Loading voice models…</p>
+    <p id="error" role="alert"></p>
+    <div id="transfer" class="row" hidden>
+      <div class="details">
+        <strong id="operation"></strong>
+        <progress aria-labelledby="operation"></progress>
+        <p id="amount"></p>
+      </div>
+      <button id="cancel">Cancel</button>
+    </div>
+  </div>
+  <main hidden>
+    <section>
+      <h2>Speech recognition</h2>
+      <p id="hint"></p>
+      <div class="group" id="recognition"></div>
+    </section>
+    <section>
+      <h2>Spoken replies</h2>
+      <div class="group" id="speech">
+        <label class="row">Reply voice <select id="voice"></select></label>
+      </div>
+    </section>
+    <footer><span id="storage"></span><span id="runtime"></span></footer>
+  </main>
+  <template id="model">
+    <div class="row" role="group">
+      <div class="details">
+        <strong></strong>
+        <span class="description"></span>
+        <p></p>
+      </div>
+      <span class="selected">✓ Selected</span>
+      <button class="action"></button>
+      <button class="remove">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+      </button>
+    </div>
+  </template>
+  <dialog aria-labelledby="question" aria-describedby="consequences">
+    <h2 id="question"></h2>
+    <p id="consequences"></p>
+    <form method="dialog">
+      <button value="cancel" autofocus>Cancel</button>
+      <button value="remove">Remove</button>
+    </form>
+  </dialog>
+</body>
+</html>
